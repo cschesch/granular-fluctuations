@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+from math import floor, isfinite, log10
 from pathlib import Path
 
 import pandas as pd
@@ -87,7 +88,7 @@ ADDITIONAL_DISPLAY = {
     "Mutual-fund returns": ("Mutual funds", "CRSP"),
     "Mutual-fund flows": ("Mutual funds", "CRSP"),
     "Corporate bond issuance": ("Issuers", "LSEG SDC"),
-    "Foreign Treasury holdings": ("Foreign holders", "Treasury TIC"),
+    "Foreign Treasury holdings": ("Countries", "Treasury TIC"),
     "State GDP": ("States", "BEA"),
     "County GDP": ("Counties", "BEA"),
     "Metro GDP": ("Metros", "BEA"),
@@ -136,7 +137,7 @@ OUTCOME_DISPLAY = {
     "Atalay (2017)": "Primitive shocks",
     "Stella (2015): Sparse": "Output shocks",
     "Stella (2015): Dense": "Output shocks",
-    "Welburn et al. (2020)": "Output shocks",
+    "Welburn et al. (2020)": "Demand shocks",
     "Herskovic et al. (2020)": "Demand shocks",
 }
 
@@ -165,18 +166,25 @@ def fmt_int(value: object) -> str:
     return r"\textemdash{}" if pd.isna(value) else f"{int(value):,}"
 
 
-def fmt_pct(value: object, digits: int = 1) -> str:
+def fmt_pct(value: object, *, min_significant_digits: int = 0,
+            whole_above_100: bool = False) -> str:
     if pd.isna(value):
         return r"\textemdash{}"
     scaled = 100 * float(value)
+    digits = 0 if whole_above_100 and scaled > 100 else 1
+    if min_significant_digits and isfinite(scaled) and scaled != 0:
+        digits = max(digits, min_significant_digits - 1 - floor(log10(abs(scaled))))
     return rf"{scaled:.{digits}f}\%"
+
+
+def fmt_ceiling(value: object) -> str:
+    return fmt_pct(value, min_significant_digits=2)
 
 
 def fmt_ucl(high: object) -> str:
     if pd.isna(high):
         return r"\textemdash{}"
-    hi = min(100.0, 100 * float(high))
-    return rf"{hi:.1f}\%"
+    return fmt_ceiling(min(1.0, float(high)))
 
 
 def fmt_hhi(value: object) -> str:
@@ -333,8 +341,8 @@ def latex_rows(rows: list[dict[str, object]], sections: list[str]) -> str:
                 f"{outcome} & {fmt_text(row['unit'])} & {fmt_text(row['source'])} & "
                 f"{fmt_text(row['frequency'])} & {split_sample(row['sample'])} & "
                 f"{fmt_int(row['T'])} & {fmt_int(row['N'])} & {fmt_int(row['M'])} & "
-                f"{fmt_hhi(row['hhi'])} & {fmt_pct(row['naive'])} & "
-                f"{fmt_pct(row['estimate'])} & {fmt_ucl(row['ci_high'])} " + r"\\"
+                f"{fmt_hhi(row['hhi'])} & {fmt_pct(row['naive'], whole_above_100=True)} & "
+                f"{fmt_ceiling(row['estimate'])} & {fmt_ucl(row['ci_high'])} " + r"\\"
             )
     return "\n".join(lines)
 
@@ -344,7 +352,7 @@ def write_table(rows: list[dict[str, object]], sections: list[str], path: Path) 
 \renewcommand{\arraystretch}{1.07}%
 \begin{tabular}{@{}lll@{\hspace{2pt}}c r@{--}l rrr rrr r@{}}
 \toprule
-Outcome & Unit & Source & Freq. & \multicolumn{2}{c}{Sample} & $T$ & $N$ & $M$ & HHI & $\sigma_x^2\!\cdot\!\mathrm{HHI}/\sigma_y^2$ & $\hat{\bar\gamma}$ & \multicolumn{1}{c}{95\% UCL} \\
+Outcome & Unit & Source & Freq. & \multicolumn{2}{c}{Sample} & $T$ & $N$ & $M$ & HHI & $\sigma_x^2\!\cdot\!\mathrm{HHI}/\sigma_y^2$ & $\hat{\tilde\gamma}$ & \multicolumn{1}{c}{95\% UCL} \\
 \midrule
 """
     path.write_text(

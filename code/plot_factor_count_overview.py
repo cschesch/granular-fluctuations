@@ -24,11 +24,7 @@ METHODS = (
 
 
 def application_rows(comparison: pd.DataFrame) -> list[dict[str, object]]:
-    """Select valid current test results and their display upper median.
-
-    This helper deliberately does not consult the legacy ADF-only summary.
-    Availability belongs to each new test, not to an application-wide status.
-    """
+    """Use each available test and start the display band at their upper median."""
     required = {'section', 'item', 'M', 'method', 'factor_count', 'status'}
     missing = required - set(comparison.columns)
     if missing:
@@ -63,7 +59,6 @@ def application_rows(comparison: pd.DataFrame) -> list[dict[str, object]]:
 
 
 def load_rows(path=SUMMARY) -> list[dict[str, object]]:
-    """Read only the current, independently statused M=10 test summary."""
     return application_rows(pd.read_csv(path))
 
 

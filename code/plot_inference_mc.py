@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Figures and merged diagnostics table for the revised Monte Carlo appendix.
-
-Consumes run_design results, never runs estimators or edits manuscript files.
-"""
+"""Plot saved inference Monte Carlo results and write the diagnostics table."""
 from __future__ import annotations
 import argparse
 import pickle

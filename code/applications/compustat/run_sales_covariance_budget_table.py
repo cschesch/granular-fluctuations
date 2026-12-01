@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Compute the row-l1 Compustat sensitivity table afresh; point estimates only.
+"""Compute the Compustat covariance-budget sensitivity table.
 
-Uses the unchanged baseline panel, weights, and LPT partition. The SDP is
-expressed in standardized bucket averages, an exact rescaling of eq:l1_grouped_mgp.
-Does not read previous estimates, run inference, or edit the manuscript.
+Use the baseline panel, weights and LPT partition. Report point estimates
+from the grouped SDP in standardized bucket coordinates.
 """
 from wrds_inputs import wrds_path, COMPUSTAT_LAST_QUARTER
 import argparse

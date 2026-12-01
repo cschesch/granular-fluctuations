@@ -2,32 +2,34 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path, PurePosixPath
 import re
 
 
 IGNORED = {".cache", "__pycache__", ".ruff_cache", ".matplotlib-cache", ".pytest_cache"}
 MANIFEST = "SHA256SUMS"
-DOCUMENTS = ("README.md", "CITATION.cff", "MAINTAINERS.md")
 
 
 def files(root: Path, folder: str) -> dict[str, Path]:
     result = {}
-    for path in sorted((root / folder).rglob("*")):
-        if IGNORED.intersection(path.parts) or path.name == ".DS_Store":
-            continue
-        if path.is_symlink():
-            raise ValueError(f"Release files must be regular files: {path}")
-        if path.is_file() and path.suffix not in {".pyc", ".pyo", ".lic"}:
-            result[path.relative_to(root).as_posix()] = path
-    return result
+    for parent, directories, names in os.walk(root / folder):
+        directories[:] = [name for name in directories if name not in IGNORED]
+        for name in directories + names:
+            path = Path(parent) / name
+            if name in IGNORED or name == ".DS_Store":
+                continue
+            if path.is_symlink():
+                raise ValueError(f"Release files must be regular files: {path}")
+            if path.is_file() and path.suffix not in {".pyc", ".pyo", ".lic"}:
+                result[path.relative_to(root).as_posix()] = path
+    return dict(sorted(result.items()))
 
 
 def release_files(root: Path) -> dict[str, Path]:
     result = {**files(root, "code"), **files(root, "data"), **files(root, ".github")}
-    for name in DOCUMENTS:
-        if (root / name).is_file():
-            result[name] = root / name
+    if (root / "README.md").is_file():
+        result["README.md"] = root / "README.md"
     return result
 
 

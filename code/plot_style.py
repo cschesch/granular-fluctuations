@@ -121,6 +121,7 @@ def plot_lpt_squared_bucket_sizes(
         "HOME DEPOT": "Home Depot",
         "PFIZER": "Pfizer",
         "MACY'S": "Macy's",
+        "MCDONALD'S": "McDonald's",
         "AUTONATION": "AutoNation",
         "VERIZON COMMUNICATIONS": "Verizon",
         "CARDINAL HEALTH": "Cardinal Health",

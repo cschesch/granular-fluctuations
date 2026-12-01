@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Run the paper's grouped-GIV Monte Carlo, resuming the expensive long cell.
+"""Run the grouped-GIV Monte Carlo experiments.
 
-One full-panel eigendecomposition is shared by PCA and both Hahn rows.
-Symmetric covariance cross-products
-and contraction before the naive-variance cross-product save computation and
-avoid duplicate T x K influence arrays; the
-unreported covariance condition number is skipped. Checkpoints retain the exact
-RNG state after each batch.
+Methods reuse shared matrix calculations. Checkpoints save the random-number
+state after each batch so interrupted runs can resume.
 """
 from __future__ import annotations
 import argparse,json,time

@@ -63,8 +63,7 @@ class IntegrityChecks(unittest.TestCase):
 
     def test_release_writer_includes_documentation_and_workflows(self):
         source, release = self.root / "research", self.root / "release"
-        for name in ("code/run.py", "data/raw.csv", "README.md", "CITATION.cff",
-                     "MAINTAINERS.md", ".github/workflows/check.yml"):
+        for name in ("code/run.py", "data/raw.csv", "README.md", ".github/workflows/check.yml"):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(name + "\n")
@@ -72,7 +71,7 @@ class IntegrityChecks(unittest.TestCase):
         with patch.object(sys, "argv", ["verify", "--source", str(source), "--release", str(release), "--write"]):
             with contextlib.redirect_stdout(io.StringIO()):
                 verify_release.main()
-        self.assertEqual(len(verify_release.verify(release, exact=True)), 6)
+        self.assertEqual(len(verify_release.verify(release, exact=True)), 4)
         (release / "data/extra.csv").write_text("extra")
         with patch.object(sys, "argv", ["verify", "--source", str(source), "--release", str(release)]):
             with self.assertRaisesRegex(ValueError, "extra.csv"):
@@ -95,11 +94,9 @@ class NumericalChecks(unittest.TestCase):
     def write(self, rows):
         pd.DataFrame(rows, columns=("Entity", "estimate", "N")).to_pickle(self.cache / "summary.pkl")
 
-    def run_check(self, strict=False):
+    def run_check(self):
         arguments = ["check", "--cache", str(self.cache), "--reference", str(self.reference),
                      "--report", str(self.root / "result_checks.json")]
-        if strict:
-            arguments.append("--strict")
         with patch.object(sys, "argv", arguments), contextlib.redirect_stdout(io.StringIO()):
             status = check_results.main()
         self.assertEqual(self.reference.read_bytes(), self.original_reference)
@@ -107,27 +104,25 @@ class NumericalChecks(unittest.TestCase):
 
     def test_tolerance_and_exact_dimensions(self):
         self.write([("A", .2 + .5e-6, 10), ("B", .2, 10)])
-        status, report = self.run_check(strict=True)
+        status, report = self.run_check()
         self.assertEqual((status, report["status"]), (0, "passed"))
         self.write([("A", .2, 11), ("B", .2, 10)])
         status, report = self.run_check()
         self.assertEqual((status, report["status"]), (1, "failed"))
 
-    def test_missing_results_are_partial_or_not_checked(self):
+    def test_missing_results_fail(self):
         status, report = self.run_check()
-        self.assertEqual((status, report["status"]), (0, "not_checked"))
+        self.assertEqual((status, report["status"]), (1, "failed"))
         self.write([("A", .2, 10)])
         status, report = self.run_check()
-        self.assertEqual((status, report["status"]), (0, "partial"))
-        self.assertEqual(self.run_check(strict=True)[0], 1)
+        self.assertEqual((status, report["status"]), (1, "failed"))
 
     def test_empty_summary_is_unavailable_but_malformed_rows_fail(self):
         for frame in (pd.DataFrame(), pd.DataFrame(columns=("Entity", "estimate", "N"))):
             frame.to_pickle(self.cache / "summary.pkl")
             status, report = self.run_check()
-            self.assertEqual((status, report["status"]), (0, "not_checked"))
+            self.assertEqual((status, report["status"]), (1, "failed"))
             self.assertEqual(report["counts"]["unavailable"], 2)
-            self.assertEqual(self.run_check(strict=True)[0], 1)
         pd.DataFrame({"Entity": ["A"]}).to_pickle(self.cache / "summary.pkl")
         with self.assertRaisesRegex(ValueError, "missing columns"):
             self.run_check()
@@ -153,7 +148,7 @@ class NumericalChecks(unittest.TestCase):
             self.write([("A", value, 10), ("B", .2, 10)])
             self.assertEqual(self.run_check()[0], 1)
         self.write([("A", float("nan"), 10), ("B", .2, 10)])
-        self.assertEqual(self.run_check(strict=True)[0], 1)
+        self.assertEqual(self.run_check()[0], 1)
 
 
 if __name__ == "__main__":

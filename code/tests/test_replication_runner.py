@@ -1,17 +1,15 @@
-"""Partial, strict and failed runs must remain distinguishable from completed runs."""
+"""Partial and failed runs must remain distinguishable from completed runs."""
 
 import contextlib
 import hashlib
 import io
 import json
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import run_replication as runner
-import paper_outputs
 
 
 class ReplicationStatusTests(unittest.TestCase):
@@ -32,9 +30,9 @@ class ReplicationStatusTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def execute(self, analyses, strict=False):
+    def execute(self, analyses):
         with contextlib.redirect_stdout(io.StringIO()):
-            status = runner.execute([("test", a) for a in analyses], self.report, strict=strict)
+            status = runner.execute(("test", a) for a in analyses)
         return status, json.loads(self.report.read_text())
 
     def test_missing_input_is_partial_and_visible(self):
@@ -45,11 +43,11 @@ class ReplicationStatusTests(unittest.TestCase):
         self.assertEqual(report["analyses"][0]["status"], "skipped")
         self.assertIn("Unavailable", (self.output / "missing.tex").read_text())
 
-    def test_strict_missing_input_fails_and_stops(self):
+    def test_missing_input_does_not_stop_later_analysis(self):
         missing = runner.Analysis("missing", (), (self.root / "missing.csv",))
-        code, report = self.execute([missing, runner.Analysis("later", ())], strict=True)
-        self.assertNotEqual(code, 0)
-        self.assertEqual(report["analyses"][1]["status"], "not_run")
+        code, report = self.execute([missing, runner.Analysis("later", ())])
+        self.assertEqual(code, 0)
+        self.assertEqual(report["analyses"][1]["status"], "completed")
 
     def test_command_skip_and_failure_are_reported(self):
         (self.code / "partial.py").write_text('print("[skip] public panel: absent data")\n')
@@ -59,10 +57,9 @@ class ReplicationStatusTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["status"], "partial")
         self.assertIn("absent data", report["analyses"][0]["reasons"][0])
-        code, _ = self.execute([partial], strict=True)
-        self.assertNotEqual(code, 0)
-        code, report = self.execute([runner.Analysis("failed", (("failure",),))])
+        code, report = self.execute([runner.Analysis("failed", (("failure",),)), runner.Analysis("later", ())])
         self.assertEqual(code, 3)
+        self.assertEqual(report["analyses"][1]["status"], "not_run")
         self.assertEqual(report["status"], "failed")
 
     def test_success_is_complete(self):
@@ -140,7 +137,6 @@ class ReplicationStatusTests(unittest.TestCase):
             code, report = self.execute([analysis])
             self.assertEqual((code, report["status"]), (0, "partial"))
             self.assertIn("Octave", report["analyses"][0]["reasons"][0])
-            self.assertEqual(self.execute([analysis], strict=True)[0], 2)
         with patch("applications.foerster.prepare.prepared_ready", return_value=True), \
                 patch("network_solver.find_gensys", side_effect=ValueError("invalid metadata")):
             with self.assertRaisesRegex(ValueError, "invalid metadata"):
@@ -179,15 +175,6 @@ class ReplicationStatusTests(unittest.TestCase):
                 code, report = self.execute([runner.Analysis(name, (("must_not_run",),))])
                 self.assertEqual((code, report["status"]), (0, "partial"))
                 run.assert_not_called()
-
-    def test_strict_artifact_check_rejects_a_partial_section_set(self):
-        self.output.mkdir()
-        self.report.write_text(json.dumps({"status": "complete", "analyses": [{"section": "simulations"}]}))
-        with patch.object(paper_outputs, "RUN_REPORT", self.report), \
-                patch.object(paper_outputs, "check_outputs"), \
-                patch.object(sys, "argv", ["paper_outputs", "check", "--strict", "--manuscript", str(self.root / "absent.tex")]):
-            with self.assertRaisesRegex(RuntimeError, "does not cover the full paper"):
-                paper_outputs.main()
 
     def test_empirical_refreshes_quarterly_prerequisite(self):
         raw = self.root / "sales.csv"

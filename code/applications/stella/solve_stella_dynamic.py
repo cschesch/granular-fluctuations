@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""Solve and validate the dynamic inverse used by Stella (2015).
+"""Solve the Stella dynamic model with Octave and Dynare's gensys.
 
-The deposited Stella archive calls a proprietary GAUSS routine.  This wrapper
-uses the open-source Sims ``gensys.m`` shipped with Dynare, then benchmarks the
-port against the exact 117-sector matrices deposited by Foerster et al. (2011),
-whose model code Stella reuses.  The benchmark is deliberately a required gate
-before solving reconstructed firm inputs.
+The solver must reproduce the published Foerster et al. (2011) benchmark
+matrices before it runs on reconstructed firm inputs.
 """
 
 from __future__ import annotations

@@ -40,30 +40,6 @@ Figures B.1 and C.1 are drawn directly in the manuscript and have no external
 generated file. `run_inference_mc` produces the simulation estimates used by
 `plot_inference_mc`; `plot_inference_tightness` computes its own population grid.
 
-## Upstream code
-
-The producer modules above also use the following preparation, estimation and
-validation code. These dependencies remain part of the exhibit pipeline even
-when they do not write a manuscript figure or table themselves.
-
-| Code | Exhibits supported |
-| --- | --- |
-| `applications/` panel loaders, `registry.py`, `run_panels.py`, `run_multi_source.py` | Figure 1, Figure 3, Figure 5, Table A.1, Figure A.2 and Table E.1 |
-| `applications/carvalho_gabaix/run_original.py` | Original 77-sector Carvalho–Gabaix results in those application exhibits; 1961–2005 innovations and fixed 1960 weights |
-| `run_sector_output_baseline.py` | Sector-TFP benchmark in the application exhibits |
-| Network application preparation, calibration, source audits and MATLAB exporters | Network rows in the application exhibits, Figures A.1 and A.3, and Tables A.2–A.4 |
-| `applications/stella/build_stella_x12.py` | X-12 engine used to prepare Stella sales for the application exhibits and Table A.3 |
-| `applications/bls_cpi/build_*.py`, `check_cpi_sanity.py` | CPI panel construction and aggregation checks for the application exhibits |
-| `applications/compustat/`, `applications/volatility/` | Compustat and volatility exhibits listed above, including shared input preparation |
-| `mgp_core.py`, `mgp_kernels.py`, `fast_mgp.py`, `near_optimal.py`, `mosek_face.py`, `gradient_bootstrap.py`, `factor_rank.py`, `network_solver.py`, `network_dynamic_solver.m` | Shared estimation and inference |
-| `inference_mc.py`, `run_inference_mc.py`, `find_nonregular_zipf_population.py`, `mc_regularity_audit.py`, `compare_grouping_tolerance.py`, `grouping_schemes.py`, `grouped_giv*.py` | Simulation and grouping exhibits in Appendices D and F |
-| `project_paths.py`, `wrds_inputs.py`, `plot_style.py`, `run_replication.py`, `paper_outputs.py`, `Makefile` | Shared paths, inputs, plotting and reproduction commands |
-| `tests/`, `run_tests.py`, `smoke.py`, `check_results.py`, `check_public_results.py`, `verify_release.py` | Tests, reference-result checks and release validation for the exhibit pipeline |
-
-Acquisition scripts under `data/` preserve the inputs used by these applications;
-deposited third-party source code remains with its original data.
-
-
 ## Numbers quoted in the paper
 
 | Output file | Results | Producer module |

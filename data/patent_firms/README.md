@@ -1,3 +1,8 @@
+This replication includes `firm_year_panel_public.csv` from Song Ma’s
+PatentsView–Compustat/CRSP data. The source README below describes the full release.
+
+---
+
 # PatentsView to Compustat / CRSP Firm-Name Match
 
 This database links USPTO PatentsView patents to public-firm identifiers: Compustat `gvkey` and, where available, CRSP `permno`. It is designed for researchers who want to merge patent-level innovation measures and firm-year technology measures with standard financial datasets.

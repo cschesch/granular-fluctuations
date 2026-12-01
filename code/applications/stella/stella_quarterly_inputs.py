@@ -1,12 +1,6 @@
-"""Stella's current-vintage revtq input, separate from project-wide saleq panels.
-
-Legacy reconstruction variable/file names say saleq. They receive revtq values
-through this explicit adapter, with no filling from saleq. Deposited code is
-never edited. Environment overrides support labelled same-vintage comparisons.
-"""
+"""Read quarterly revtq into the reconstruction's saleq fields."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pandas as pd
@@ -15,21 +9,15 @@ from mgp_core import ROOT
 from wrds_inputs import wrds_path
 from applications.stella.stella_provenance import file_fingerprints, verify_fingerprints
 
-REVENUE_FIELD = os.environ.get('STELLA_REVENUE_FIELD', 'revtq')
-if REVENUE_FIELD not in {'revtq', 'saleq'}:
-    raise ValueError('STELLA_REVENUE_FIELD must be revtq or an explicitly labelled saleq comparison')
-QFILE = wrds_path('stella_quarterly', path=os.environ.get('STELLA_QUARTERLY_FILE'))
+REVENUE_FIELD = 'revtq'
+QFILE = wrds_path('stella_quarterly')
 
 
-def read_quarterly(columns, *, path=None, field=None):
-    """Load the source revenue into the legacy saleq slot without changing missingness."""
+def read_quarterly(columns, *, path=None):
     path = QFILE if path is None else Path(path)
-    field = REVENUE_FIELD if field is None else field
-    source_columns = [field if c == 'saleq' else c for c in columns]
+    source_columns = [REVENUE_FIELD if c == 'saleq' else c for c in columns]
     frame = pd.read_csv(path, usecols=source_columns, dtype={'gvkey': str})
-    if field != 'saleq' and 'saleq' in columns:
-        frame = frame.rename(columns={field: 'saleq'})
-    return frame
+    return frame.rename(columns={REVENUE_FIELD: 'saleq'}) if 'saleq' in columns else frame
 
 
 def input_description():
@@ -43,5 +31,5 @@ def verify_input_provenance(provenance):
     expected = provenance['input_file_fingerprints']
     current = file_fingerprints([QFILE], ROOT)
     if provenance.get('input_revenue_field') != REVENUE_FIELD or any(expected.get(k) != v for k,v in current.items()):
-        raise ValueError('ADF/adjusted histories use a different quarterly file or revenue field; rebuild them')
+        raise ValueError('ADF and adjusted sales use different quarterly revenue inputs; rebuild them')
     verify_fingerprints(expected, ROOT)

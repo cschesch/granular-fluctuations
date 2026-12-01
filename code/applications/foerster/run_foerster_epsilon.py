@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -39,6 +40,7 @@ DEFAULT_PII_A_CSV = FOERSTER_OUT / "pii_a_98_benchmark.csv"
 DEFAULT_XI_CSV = FOERSTER_OUT / "xi_98_benchmark.csv"
 DEFAULT_CAP_RHO_CSV = FOERSTER_OUT / "cap_rho_98_benchmark.csv"
 DEFAULT_RESULTS_DIR = OUTPUT_DIR
+LPT_YLABEL = r"Bucket squared-influence load: $\sum_{i\in\mathcal{G}_m} A_i^2$"
 
 
 def cal_to_quarter(value: float) -> str:
@@ -182,12 +184,13 @@ def run_network_exposure_panel(
     prefix = output_prefix(f"foerster_epsilon_network_M{m}")
     firm_diag, bucket_diag = lpt_diagnostics(y.index, shares, panel.labels, buckets, loads)
     RUN_OUTPUT_CACHE.mkdir(parents=True, exist_ok=True)
-    plot_lpt_squared_bucket_sizes(
-        firm_diag.rename(columns={"unit_id": "gvkey"}),
-        bucket_diag,
-        out_root / f"lpt_{prefix}",
-        ylabel=r"Bucket squared-influence load: $\sum_{i\in B_m} V_i^2$",
-    )
+    with plt.style.context("default"):
+        plot_lpt_squared_bucket_sizes(
+            firm_diag.rename(columns={"unit_id": "gvkey"}),
+            bucket_diag,
+            out_root / f"lpt_{prefix}",
+            ylabel=LPT_YLABEL,
+        )
     summary = {
         "dataset": f"foerster_epsilon_network_M{m}",
         "table_column": f"Network exposure M={m}",

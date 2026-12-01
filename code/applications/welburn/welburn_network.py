@@ -10,6 +10,7 @@ import argparse
 from dataclasses import dataclass
 import hashlib
 import json
+from os.path import relpath
 from pathlib import Path
 import pickle
 
@@ -218,7 +219,7 @@ def prepare_observed_network(*, force=False):
         files.append(path)
     files += [Path(__file__).with_name(name) for name in [
         'prepare_welburn_links.py', 'audit_welburn_three_sources.py', 'welburn_subsidiary_matching.py']]
-    fingerprint = {str(p.relative_to(ROOT)): sha256(p) for p in files}
+    fingerprint = {relpath(p.resolve(), ROOT): sha256(p) for p in files}
     manifest = PRIVATE / 'observed_inputs_manifest.json'
     previous = json.loads(manifest.read_text()) if manifest.exists() else {}
     if not force and previous.get('fingerprint') == fingerprint and OBSERVED.exists():

@@ -35,3 +35,4 @@ __pycache__/
 !/data/forbes_billionaires/archive_cdx_daily.csv
 /data/forbes_billionaires/raw*/
 /data/forbes_billionaires/archive_fetch_summary*.csv
+/data/**/*.metadata.json

@@ -13,7 +13,7 @@ from mgp_core import (
     lpt_buckets,
     sample_cov,
 )
-from applications.volatility.run_bea_granular_ceiling import build_inputs, grouping_matrix
+from applications.bea_klems.panel import build_inputs, grouping_matrix
 
 
 def load_baseline():

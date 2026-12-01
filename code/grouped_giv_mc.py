@@ -666,8 +666,8 @@ def write_combined_table(summary: pd.DataFrame, path: Path) -> None:
     psi = table_lines(summary, "psi")
     phi = table_lines(summary, "phi")
     parts = []
-    for lines, title in ((psi, r"Panel A: Price impact, $\psi=1.5$"),
-                         (phi, r"Panel B: Spillover, $\phi=-0.5$")):
+    for lines, title in ((psi, r"Panel A: Inverse supply elasticity, $\psi=1.5$"),
+                         (phi, r"Panel B: Demand elasticity, $\phi=-0.5$")):
         body = lines[lines.index(r"\midrule")+1:lines.index(r"\bottomrule")]
         parts.append([rf"\multicolumn{{{1 + 3 * len(SAMPLES)}}}{{l}}{{\textbf{{{title}}}}} \\",
                       r"\addlinespace", *body])

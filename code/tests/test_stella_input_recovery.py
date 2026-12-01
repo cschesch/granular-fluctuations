@@ -19,7 +19,7 @@ class InputRecoveryChecks(unittest.TestCase):
             path = Path(directory)/'quarterly.csv'
             pd.DataFrame({'gvkey':['000001','000002'],'saleq':[100.,200.],
                           'revtq':[np.nan,190.]}).to_csv(path,index=False)
-            revenue = inputs.read_quarterly(['gvkey','saleq'], path=path, field='revtq')
+            revenue = inputs.read_quarterly(['gvkey','saleq'], path=path)
             self.assertTrue(pd.isna(revenue.saleq.iloc[0]))
             self.assertEqual(revenue.saleq.iloc[1],190.)
             self.assertEqual(revenue.gvkey.iloc[0],'000001')
@@ -29,7 +29,7 @@ class InputRecoveryChecks(unittest.TestCase):
             path=Path(directory)/'quarterly.csv'
             pd.DataFrame({'gvkey':['000001'],'saleq':[100.]}).to_csv(path,index=False)
             with self.assertRaises(ValueError):
-                inputs.read_quarterly(['gvkey','saleq'], path=path, field='revtq')
+                inputs.read_quarterly(['gvkey','saleq'], path=path)
 
     def test_same_file_different_field_invalidates_cached_adjustment(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -37,7 +37,7 @@ class InputRecoveryChecks(unittest.TestCase):
             path.write_text('gvkey,revtq,saleq\n000001,10,10\n')
             manifest={'input_file_fingerprints':file_fingerprints([path],inputs.ROOT),
                       'input_revenue_field':'saleq'}
-            with patch.object(inputs,'QFILE',path), patch.object(inputs,'REVENUE_FIELD','revtq'):
+            with patch.object(inputs,'QFILE',path):
                 with self.assertRaises(ValueError):
                     inputs.verify_input_provenance(manifest)
 

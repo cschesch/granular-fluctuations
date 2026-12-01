@@ -1,18 +1,8 @@
-"""Exact full-dyad Bernoulli logit for the Welburn equation-(5.1) audit.
+"""Fit the Bernoulli link model for the Welburn reconstruction.
 
-This is an *alternative*, explicitly zero-coded experiment: every ordered pair
-of distinct firms is an observation; disclosed links are one and all remaining
-pairs are zero.  The report's treatment of unknown versus insignificant flows
-is not documented sufficiently to establish that this is its estimation sample.
-The module does not replace the headline network completion.
-
-Only three standardized revenue regressors and one intercept for each ordered
-one-digit SIC pair are fitted.  Blocks accumulate the exact likelihood, score,
-and Hessian without storing a full dyad design.  A Schur complement eliminates
-the sector intercepts from each Newton step, leaving a three-by-three solve.
-No negative subsampling, regularization, pseudo-counts, or link-count target is
-used.  Sector pairs with no successes have the extended MLE intercept -inf
-(similarly +inf for cells with no failures), with their boundary status exposed.
+Every ordered pair of distinct firms is an observation. Disclosed links are
+coded one and the remaining pairs zero. The paper does not fully document
+how its estimation sample treats undisclosed links.
 """
 
 from __future__ import annotations

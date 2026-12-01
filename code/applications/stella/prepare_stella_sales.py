@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare Stella-style seasonally adjusted quarterly firm-sales growth.
+"""Prepare seasonally adjusted growth in Stella-style quarterly firm revenue.
 
-Stella's Stata code applies Census X-12 to log nominal ``revtq`` with automatic
-outlier selection and takes X-11 table D11, then deflates, log-differences,
-and demeans within firm. The emitted sax12 estimation options are translated
-literally. The dedicated WRDS extract supplies ``revtq`` directly.
-The recovered original X-12 build is preferred when available; X-13 is a
-separately labelled engine alternative. Legacy saleq filenames are retained
-for downstream compatibility, without filling missing revenue from sales.
+The reconstruction uses revtq and prefers a local build of Census X-12 v0.3.
+X-13 is an alternative. Stella's exact executable is unknown. The adjustment
+uses X-11 table D11 before deflation, log differences and firm demeaning.
 """
 
 from __future__ import annotations

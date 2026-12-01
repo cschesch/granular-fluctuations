@@ -1,71 +1,55 @@
-"""Shared WRDS login and CSV export; extraction choices live in each downloader."""
+"""Write WRDS extracts and their metadata."""
+
 import argparse
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+def export_query(connection, target, sql, params=None):
+    """Stream query rows to a compressed CSV beside its metadata."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    sidecar = target.with_name(target.name.removesuffix(".csv.gz") + ".metadata.json")
+    with TemporaryDirectory(dir=target.parent, prefix=".download-") as temporary:
+        partial = Path(temporary) / target.name
+        with connection.cursor() as cursor:
+            query = cursor.mogrify(sql.strip().rstrip(";"), params).decode()
+            with gzip.open(partial, "wb", compresslevel=1) as output:
+                cursor.copy_expert(f"COPY ({query}) TO STDOUT WITH CSV HEADER", output)
+            rows = cursor.rowcount
+        with partial.open("rb") as stream:
+            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+        metadata = {
+            "source": "WRDS", "extracted_utc": datetime.now(timezone.utc).isoformat(),
+            "sql": sql, "parameters": params, "sha256": checksum, "rows": rows,
+        }
+        record = Path(temporary) / sidecar.name
+        record.write_text(json.dumps(metadata, indent=2, default=str) + "\n")
+        partial.replace(target)
+        record.replace(sidecar)
+    print(f"Saved {target} ({rows:,} rows).", flush=True)
+    return target
 
 
-def download(script, dataset, sql, start_date=None):
-    """Save raw rows beside the calling script, with SQL and hashes in a sidecar."""
-    script = Path(script).resolve()
+def download(script, dataset, sql, *, start_date=None, subdirectory=""):
     parser = argparse.ArgumentParser(description=f"Download {dataset} from WRDS.")
     parser.add_argument("--username", default=os.environ.get("WRDS_USERNAME", ""))
-    parser.add_argument("--end-date", type=date.fromisoformat, default=date(2025, 12, 31))
-    parser.add_argument("--print-sql", action="store_true")
-    if start_date:
-        parser.add_argument("--start-date", type=date.fromisoformat,
-                            default=date.fromisoformat(start_date))
     args = parser.parse_args()
-    if args.print_sql:
-        print(sql)
-        return
-    params = {"end_date": args.end_date.isoformat(), "end_year": args.end_date.year,
-              "end_quarter": f"{args.end_date.year}Q{(args.end_date.month - 1) // 3 + 1}"}
-    if start_date:
-        if args.start_date > args.end_date:
-            parser.error("start-date must precede end-date")
-        params["start_date"] = args.start_date.isoformat()
 
     import wrds
 
-    # The official client uses saved credentials or prompts in the terminal.
+    params = {"end_date": "2025-12-31", "end_year": 2025, "end_quarter": "2025Q4"}
+    if start_date:
+        params["start_date"] = start_date
     db = wrds.Connection(wrds_username=args.username,
                          wrds_connect_args={"sslmode": "require", "connect_timeout": 180})
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%S%fZ")
-    stem = f"{dataset}_wrds_{stamp}"
-    target = script.parent / f"{stem}.csv.gz"
-    partial = target.with_name(target.name + ".partial")
     try:
-        wrapped = db.connection.connection
-        raw = getattr(wrapped, "driver_connection", None)
-        if raw is None:
-            raw = wrapped.connection
-        with raw.cursor() as cursor:
-            query = cursor.mogrify(sql.strip().rstrip(";"), params).decode()
-            print(f"Downloading {dataset}...", flush=True)
-            # COPY streams unmodified rows; gzip only reduces storage size.
-            with gzip.open(partial, "xb", compresslevel=1) as output:
-                cursor.copy_expert(f"COPY ({query}) TO STDOUT WITH CSV HEADER", output)
-            rows = cursor.rowcount
-        partial.rename(target)
+        connection = db.connection.connection.driver_connection
+        target = Path(script).resolve().parent / subdirectory / f"{dataset}.csv.gz"
+        export_query(connection, target, sql, params)
     finally:
         db.close()
-    metadata = {"dataset": dataset, "downloaded_utc": stamp, "file": target.name,
-                "sql": sql, "parameters": params, "rows": rows if rows >= 0 else None,
-                "bytes": target.stat().st_size, "sha256": sha256(target),
-                "script": script.name, "script_sha256": sha256(script),
-                "helper_sha256": sha256(Path(__file__)),
-                "storage": "gzip-compressed CSV; unmodified WRDS query rows"}
-    (script.parent / f"{stem}.metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    print(f"Saved {target.name} ({rows:,} rows).", flush=True)

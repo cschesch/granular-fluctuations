@@ -1,3 +1,8 @@
+This replication includes the Our World in Data energy CSV and its codebook.
+The oil production application uses `oil_production`. The source README follows.
+
+---
+
 # Data on Energy by *Our World in Data*
 
 Our complete Energy dataset is a collection of key metrics maintained by [*Our World in Data*](https://ourworldindata.org/energy). It is updated regularly and includes data on energy consumption (primary energy, per capita, and growth rates), energy mix, electricity mix and other relevant metrics.

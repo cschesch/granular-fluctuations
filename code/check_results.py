@@ -67,8 +67,7 @@ def check_results(cache: Path, reference: Path) -> dict:
         reports.append(entry)
     counts = {status: sum(row["status"] == status for row in reports)
               for status in ("passed", "failed", "unavailable")}
-    status = ("failed" if counts["failed"] else "not_checked" if not counts["passed"]
-              else "partial" if counts["unavailable"] else "passed")
+    status = "failed" if counts["failed"] or counts["unavailable"] else "passed"
     return {"status": status, "checked_at": checked_at,
             "reference": str(reference), "reference_sha256": hashlib.sha256(reference_bytes).hexdigest(),
             "cache": str(cache), "result_sha256": result_hashes,
@@ -80,7 +79,6 @@ def main() -> int:
     parser.add_argument("--cache", type=Path, default=CODE_DIR / ".cache/run_outputs")
     parser.add_argument("--reference", type=Path, default=CODE_DIR / "reference_results.json")
     parser.add_argument("--report", type=Path, default=ROOT / "output/result_checks.json")
-    parser.add_argument("--strict", action="store_true", help="Fail if any reference application is unavailable.")
     args = parser.parse_args()
     report = check_results(args.cache, args.reference)
     args.report.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +89,7 @@ def main() -> int:
     counts = report["counts"]
     print(f"Numerical checks: {report['status']}; {counts['passed']} passed, "
           f"{counts['failed']} failed, {counts['unavailable']} unavailable. Report: {args.report}")
-    return int(bool(counts["failed"] or (args.strict and counts["unavailable"])))
+    return int(report["status"] != "passed")
 
 
 if __name__ == "__main__":

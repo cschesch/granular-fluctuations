@@ -7,9 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import os
 from pathlib import Path
-import platform
 import re
-import resource
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile
@@ -200,7 +198,7 @@ def analysis_sections():
             ("applications.stella.solve_stella_dynamic",),
             ("applications.stella.run_stella_firm_network",),
         ), (
-            ANNUAL, CUSTOMERS, GDPDEF, ALIASES, wrds_path("stella_quarterly", path=os.environ.get("STELLA_QUARTERLY_FILE")),
+            ANNUAL, CUSTOMERS, GDPDEF, ALIASES, wrds_path("stella_quarterly"),
             *(STELLA_DATA / name for name in (
                 "bea_summary_to_stella_sid.csv", "manual_firm_sectors.csv", "manual_customer_aliases.csv",
             )),
@@ -379,19 +377,17 @@ def write_report(report, *paths):
                 temporary.unlink(missing_ok=True)
 
 
-def execute(analyses, report_path, *, strict=False, input_mode="paper"):
+def execute(analyses):
     analyses = list(analyses)
     OUT.mkdir(parents=True, exist_ok=True)
+    report_path = OUT / "run_report.json"
     logs = CACHE / "logs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     logs.mkdir(parents=True)
-    input_log = logs / "inputs.jsonl"
-    os.environ["REPLICATION_INPUT_LOG"] = str(input_log)
+    selected = {}
     report = dict(
-        started=datetime.now(timezone.utc).isoformat(), status="running", input_mode=input_mode, strict=strict,
+        started=datetime.now(timezone.utc).isoformat(), status="running",
         code_revision=code_revision(),
-        python=sys.version, platform=platform.platform(),
-        thread_settings={key: os.environ.get(key) for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")},
-        numerical_checks="Not run; use make check-results separately.",
+        selected_inputs=[],
         analyses=[dict(section=section, name=a.name, status="not_run", reasons=[],
                        inputs=[str(p) for p in (*a.inputs, *a.optional_inputs)],
                        text_results=list(a.records), commands=[]) for section, a in analyses],
@@ -405,8 +401,6 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
             record["status"] = "running"
             write_report(report, report_path, history)
             print(f"[{section}] {analysis.name}", flush=True)
-            for path in (*analysis.inputs, *analysis.optional_inputs):
-                print(f"[input] {path}", flush=True)
             # A skipped or interrupted rerun should never advertise old numbers as current.
             for name in analysis.records:
                 (OUT / name).write_text(UNAVAILABLE_RECORD)
@@ -415,9 +409,6 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
             if absent:
                 record.update(status="skipped", reasons=absent)
                 print("[skip] " + "; ".join(record["reasons"]), flush=True)
-                if strict:
-                    exit_code = 2
-                    break
                 for pattern in analysis.summaries:
                     for path in CACHE.glob(pattern):
                         path.unlink()
@@ -427,8 +418,11 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
                     unavailable_exhibit(name)
                 commands = analysis.missing
             else:
-                record["status"] = "running"
-                verify_inputs((*analysis.inputs, *analysis.optional_inputs))
+                inputs = (path for path in (*analysis.inputs, *analysis.optional_inputs)
+                          if path not in selected)
+                for item in verify_inputs(inputs):
+                    selected[wrds_path(item["dataset"])] = item
+                report["selected_inputs"] = list(selected.values())
             for number, command in enumerate(commands):
                 result = run(command, logs / f"{index:02d}-{number:02d}.log")
                 record["commands"].append(result)
@@ -439,9 +433,6 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
                     break
                 if result["skipped"] and record["status"] != "skipped":
                     record["status"] = "partial"
-                if strict and result["skipped"]:
-                    exit_code = 2
-                    break
             if record["status"] == "running":
                 missing_records = [
                     name for name in analysis.records
@@ -461,15 +452,6 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
     finally:
         report["seconds"] = time.monotonic() - started
         report["finished"] = datetime.now(timezone.utc).isoformat()
-        rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-        report["peak_child_rss_mib"] = rss / (1024**2 if sys.platform == "darwin" else 1024)
-        selected = {}
-        if input_log.exists():
-            for line in input_log.read_text().splitlines():
-                item = json.loads(line)
-                key = item["dataset"], item["file"], item["mode"]
-                selected.setdefault(key, {}).update({k: v for k, v in item.items() if v is not None})
-        report["selected_inputs"] = list(selected.values())
         report["status"] = ("failed" if any(r["status"] == "failed" for r in report["analyses"])
                             else "complete" if all(r["status"] == "completed" for r in report["analyses"])
                             else "partial")
@@ -486,23 +468,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("section", nargs="?", default="all",
                         choices=("all", "applications", "variations", "simulations", "empirical"))
-    parser.add_argument("--plan", action="store_true")
-    parser.add_argument("--strict", action="store_true", help="Fail when any requested analysis is unavailable.")
-    parser.add_argument("--inputs", choices=("paper", "latest"), default=os.environ.get("WRDS_INPUTS", "paper"))
-    parser.add_argument("--report", type=Path, default=OUT / "run_report.json")
     args = parser.parse_args()
-    os.environ["WRDS_INPUTS"] = args.inputs
-    os.environ["STELLA_REVENUE_FIELD"] = "revtq"
     for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):
         os.environ[key] = "1"
-    analyses = list(requested_analyses(analysis_sections(), args.section))
-    if args.plan:
-        for section, analysis in analyses:
-            print(f"[{section}] {analysis.name}")
-            for command in analysis.commands:
-                print(f"  {sys.executable} -m {' '.join(command)}")
-        return 0
-    return execute(analyses, args.report, strict=args.strict, input_mode=args.inputs)
+    return execute(requested_analyses(analysis_sections(), args.section))
 
 
 if __name__ == "__main__":

@@ -324,15 +324,11 @@ def load_applications() -> list[Application]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--assets", type=Path, help="Monthly TNA export")
-    parser.add_argument("--monthly-returns", type=Path)
-    parser.add_argument("--daily-returns", type=Path)
     parser.add_argument("--rebuild-panels", action="store_true")
     parser.add_argument("--bootstrap-b", type=int, default=ANALYSIS_BOOTSTRAP_DRAWS)
     args = parser.parse_args()
     CACHE.mkdir(parents=True, exist_ok=True)
-    p = prepared_panels(assets=args.assets, monthly_returns=args.monthly_returns,
-                        daily_returns=args.daily_returns, rebuild=args.rebuild_panels)
+    p = prepared_panels(rebuild=args.rebuild_panels)
     apps = portfolio_applications(p["returns"], p["flows"], p["return_sizes"], p["flow_sizes"])
     rows = []
     for app, diagnostics in zip(apps, (p["return_diagnostics"], p["flow_diagnostics"]), strict=True):

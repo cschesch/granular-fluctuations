@@ -1,36 +1,10 @@
 #!/usr/bin/env python3
-"""Parse BLS CPI relative-importance files into one clean weights panel.
+"""Build the CPI relative-importance panels and item-code crosswalk.
 
-Inputs (already downloaded into ``data/bls_cpi/relative_importance_raw/``):
-  - ri-archive-1990-1999.zip : yearly ``.txt`` tables.
-      * 1990-1996 carry an explicit BLS *item code* column (old, pre-1998
-        item structure) in a flat ``code  name  CPI-U  CPI-W`` layout.
-      * 1997-1999 are the indented-name layout on the *new* (1998) structure.
-  - ri-archive-2000-2009.zip, ri-archive-2010-2019.zip : indented-name ``.txt``.
-  - 2020.xlsx ... 2025.xlsx, cpi-relative-importance-current.xlsx :
-      an ``Indent Level / Item and Group / CPI-U / CPI-W`` workbook layout.
-
-Each yearly table reports the December relative importance (percent of all
-items) of every CPI component, in two populations (CPI-U, CPI-W), arranged as a
-hierarchy.  The leaves of the "Expenditure category" section partition All
-items and so are additive; a second "Special aggregate indexes" section lists
-overlapping aggregates and is tagged but kept separate.
-
-Outputs (``data/bls_cpi/``):
-  - ``cpi_relative_importance.csv`` : tidy long panel, one row per
-    (year, section, item), with hierarchy level, parent, leaf flag, raw and
-    normalised name, item code where the source provides it, and both weights.
-  - ``cpi_weights_keyed.csv``       : the new-structure (1997+) expenditure
-    rows joined to current BLS item codes / series ids via a name crosswalk,
-    restricted to codes that actually have a price series in
-    ``cu.data.0.Current.txt``.
-  - ``cpi_item_code_map.csv``       : the normalised-name -> item-code crosswalk
-    used, with its provenance, for auditing.
-
-The series-id join uses the authoritative BLS ``cu.item`` name<->code map
-(``data/bls_cpi/cu.item``), cross-checked against the codes that actually have
-a price series in ``cu.data.0.Current.txt``.  Item rows whose name does not
-match ``cu.item`` are still emitted in the main panel, just without a code.
+Read annual BLS tables from data/bls_cpi/relative_importance_raw/ and write
+cpi_relative_importance.csv, cpi_weights_keyed.csv and cpi_item_code_map.csv
+under code/.cache/derived/bls_cpi/. The keyed panel joins expenditure items
+to the item codes with price series in cu.data.0.Current.txt.
 """
 
 from __future__ import annotations
