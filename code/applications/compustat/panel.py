@@ -10,7 +10,7 @@ from mgp_core import (
     remove_periodic_means,
     standardize_panel,
 )
-from wrds_inputs import ANALYSIS_LAST_QUARTER, ANALYSIS_YEAR, wrds_path
+from wrds_inputs import COMPUSTAT_LAST_QUARTER, ANALYSIS_YEAR, wrds_path
 
 from applications.panels import (
     GDPDEF_PATH,
@@ -138,7 +138,7 @@ def load_compustat_annual_panel(value: str, t: int, use_cache: bool = True, refr
 
 def load_compustat_quarterly_tfp_panel(
     t: int,
-    last_date: str = ANALYSIS_LAST_QUARTER,
+    last_date: str = COMPUSTAT_LAST_QUARTER,
     use_cache: bool = True,
     refresh_cache: bool = False,
 ) -> SourcePanel:

@@ -3,7 +3,7 @@
 
 For monthly and daily panels, repeat LPT grouping and estimation for
 M = 5, ..., floor(sqrt(T)). Report point estimates and 90% moving-block
-gradient-bootstrap intervals.
+derivative bootstrap intervals.
 
 Write output/msweep_combined.pdf and cache the estimates.
 """
@@ -160,7 +160,7 @@ def sweep(
         atomic_write_pickle(row, checkpoint)
         print(
             f"[{label}] M={m:>3}: share={boot['g_hat']:.4f}, "
-            f"90% block-gradient CI=[{boot['ci_low']:.4f}, {boot['ci_high']:.4f}]",
+            f"90% moving-block derivative bootstrap CI=[{boot['ci_low']:.4f}, {boot['ci_high']:.4f}]",
             flush=True,
         )
     return pd.DataFrame(rows)

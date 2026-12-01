@@ -42,7 +42,7 @@ def main():
         aggregate_variance=variance, solver=point['solver'], status=point['status'],
         dual_min_eig=float(point['dual_min_eig']), dual_min_diag=float(point['dual_min_diag']),
         bootstrap_b=args.bootstrap_b, block_bootstrap_b=args.bootstrap_b,
-        inference='moving-block gradient bootstrap' if args.bootstrap_b else 'point estimate only',
+        inference='moving-block derivative bootstrap' if args.bootstrap_b else 'point estimate only',
         seed=args.seed, block_length=block,
         se_share=float(point['se_share']), normal_ucl95=float(point['normal_ucl95']),
         bootstrap_mean=family.get('bootstrap_mean', np.nan),

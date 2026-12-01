@@ -60,6 +60,9 @@ Estimation writes summaries to
 - `atalay_elasticity_profile.pdf`
 - `atalay_surface_comparison.pdf`
 
+The profiles also write `atalay_elasticity_profile.txt`, which records the
+calibrations and shares quoted in the manuscript.
+
 Preparation records inputs, MATLAB code and settings separately for each stage
 under `code/.cache/derived/atalay2017/stages/`. Matching checkpoints can resume;
 plotting and README edits do not invalidate them. Older grids without these

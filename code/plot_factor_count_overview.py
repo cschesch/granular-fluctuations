@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Overview of factor lower bounds at the largest admissible M up to 10."""
+"""Three-test factor-count overview on fixed-M=10 application inputs."""
 
 from __future__ import annotations
 
@@ -10,103 +10,101 @@ from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
-from factor_rank import factor_rank_ledermann, j_test_reportable
 from mgp_core import ROOT, RUN_OUTPUT_CACHE
 from applications.figure_layout import HIERARCHY, hierarchy_positions, format_application_rows
 
 
 OUT = ROOT / "output"
-SUMMARY = RUN_OUTPUT_CACHE / "figure1_factor_rank_summary.pkl"
+SUMMARY = RUN_OUTPUT_CACHE / "factor_count_tests_summary.csv"
+METHODS = (
+    ('gaussian_lr', 'Gaussian LR', '^'),
+    ('hayakawa_rls', 'Hayakawa RLS', 'v'),
+    ('adf_j', 'ADF J', 'o'),
+)
 
 
-def load_rows() -> list[dict[str, object]]:
-    meta = pd.read_pickle(SUMMARY).replace({"item": {
-        "Herskovic et al. (2020), Schur shocks": "Herskovic et al. (2020)",
-        "Herskovic et al. (2020), reported links": "Herskovic et al. (2020)",
-    }}).set_index(["section", "item"])
+def application_rows(comparison: pd.DataFrame) -> list[dict[str, object]]:
+    """Select valid current test results and their display upper median.
 
-    rows: list[dict[str, object]] = []
+    This helper deliberately does not consult the legacy ADF-only summary.
+    Availability belongs to each new test, not to an application-wide status.
+    """
+    required = {'section', 'item', 'M', 'method', 'factor_count', 'status'}
+    missing = required - set(comparison.columns)
+    if missing:
+        raise ValueError(f'Missing factor-count columns: {sorted(missing)}')
+    comparison = comparison.copy()
+    comparison['item'] = comparison['item'].replace({
+        'Herskovic et al. (2020), Schur shocks': 'Herskovic et al. (2020)',
+        'Herskovic et al. (2020), reported links': 'Herskovic et al. (2020)',
+    })
+    comparison = comparison.loc[comparison.method.isin([method for method, _, _ in METHODS])]
+    if not pd.to_numeric(comparison.M, errors='coerce').eq(10).all():
+        raise ValueError('The three-test figure requires M=10 for every result.')
+    if comparison.duplicated(['section', 'item', 'method']).any():
+        raise ValueError('Duplicate current application/test results.')
+    comparison['factor_count'] = pd.to_numeric(comparison.factor_count, errors='coerce')
+    valid = comparison.loc[comparison.status.eq('ok') & np.isfinite(comparison.factor_count)]
+    if ((valid.factor_count < 0) | (valid.factor_count > 6)).any():
+        raise ValueError('Reported factor counts must lie between zero and six.')
+    if not np.allclose(valid.factor_count, np.rint(valid.factor_count)):
+        raise ValueError('Reported factor counts must be integers.')
+    rows = []
     for section, items in HIERARCHY:
         for item in items:
-            if (section, item) not in meta.index:
-                rows.append(dict(section=section, item=item, dataset=None, N=np.nan, T=np.nan, M=np.nan,
-                                 factor_lower_bound=np.nan, at_test_ceiling=False, all_ranks_rejected=False,
-                                 ledermann_bound=np.nan, rank_test_status="missing_input"))
-                continue
-            m = meta.loc[(section, item)]
-            estimate = np.nan
-            at_ceiling = False
-            all_rejected = False
-            status = "not_reportable" if not j_test_reportable(int(m["M"]), int(m["T"])) else "pending"
-            if status != "not_reportable":
-                raw_status = m.get("rank_test_status", "ok")
-                status = "ok" if pd.isna(raw_status) else str(raw_status)
-                if status == "ok" and pd.notna(m.get("factor_lb_J", np.nan)):
-                    estimate = float(m["factor_lb_J"])
-                    at_ceiling = bool(m.get("regular_certified_J", False))
-                    all_rejected = bool(m.get("all_ranks_rejected_J", False))
+            group = valid.loc[(valid.section == section) & (valid.item == item)]
+            counts = dict(zip(group.method, group.factor_count))
+            values = np.sort(np.asarray(list(counts.values()), dtype=float))
             rows.append({
-                "section": section, "item": item, "dataset": m["dataset"],
-                "N": int(m["N"]), "T": int(m["T"]), "M": int(m["M"]),
-                "factor_lower_bound": estimate, "at_test_ceiling": at_ceiling,
-                "all_ranks_rejected": all_rejected,
-                "ledermann_bound": int(factor_rank_ledermann(int(m["M"]))),
-                "rank_test_status": status,
+                'section': section, 'item': item, 'M': 10, 'counts': counts,
+                'band_start': float(values[len(values) // 2]) if len(values) else np.nan,
             })
     return rows
 
 
+def load_rows(path=SUMMARY) -> list[dict[str, object]]:
+    """Read only the current, independently statused M=10 test summary."""
+    return application_rows(pd.read_csv(path))
+
+
 def main() -> None:
     rows = load_rows()
+    methods = METHODS
     positions, headings, ymax = hierarchy_positions()
     for row in rows:
         row["y"] = positions[row["item"]]
-    pd.DataFrame(rows).to_csv(RUN_OUTPUT_CACHE / "factor_count_overview_data.csv", index=False)
+
 
     fig, ax = plt.subplots(figsize=(10, 12.5))
 
-    # Rows we do not test, and rows whose values fall outside the axis, are
-    # simply left blank.
-    xmax = float(factor_rank_ledermann(10))
     for row in rows:
-        y = float(row["y"])
-        bound = float(row["ledermann_bound"])
-        estimate = float(row["factor_lower_bound"])
-        if row["rank_test_status"] != "ok":
-            continue
-        if max(bound, estimate) > xmax:
-            continue
+        y = float(row['y'])
+        estimate = float(row['band_start'])
         if np.isfinite(estimate):
-            # r_hat is a lower bound, so every value to its right stays
-            # compatible with the data; the band runs to the edge of the axis.
-            ax.hlines(y, estimate, xmax, color="#B9D9EE", lw=3.2, zorder=2)
-        # Draw the blue estimate second, so equality reads as a circle overlaid
-        # on the Ledermann diamond.
-        ax.plot(bound, y, "D", color="#d62728", ms=6.5, zorder=4)
-        if np.isfinite(estimate):
-            ax.plot(estimate, y, "o", color="#1f77b4", ms=5.2, zorder=5)
+            # The display band starts at the upper median of available tests.
+            ax.hlines(y, estimate, 10, color="#B9D9EE", lw=3.2, zorder=2)
+        for method, label, marker in methods:
+            if method in row['counts']:
+                ax.plot(float(row['counts'][method]), y, marker=marker, color='#1f77b4',
+                        linestyle='none', ms=5.2, zorder=5)
 
     format_application_rows(ax, positions, headings, ymax, fontsize=11.8, heading_x=-.015)
 
-    ax.set_xlim(0, xmax)
-    ax.set_xticks(np.arange(0, int(xmax) + 1, 1))
+    ax.set_xlim(0, 6.2)
+    ax.set_xticks(np.arange(0, 7, 1))
     ax.tick_params(axis="x", labelsize=11.2)
     ax.set_xlabel("Number of common factors", fontsize=12)
-    for x in range(1, int(xmax)):
+    for x in range(1, 6):
         ax.axvline(x, color="0.88" if x % 2 == 0 else "0.92",
                    linestyle="--" if x % 2 == 0 else ":", linewidth=0.72, zorder=0)
 
-    handles = [
-        Line2D([0], [0], marker="o", color="#1f77b4", lw=0, markersize=5.8,
-               label="Factor-rank lower bound"),
-        Line2D([0], [0], marker="D", color="#d62728", lw=0, markersize=5.8,
-               label="Integer Ledermann bound"),
-    ]
-    ax.legend(
-        handles=handles, loc="upper right", ncol=1,
-        frameon=True, framealpha=0.95,
-        edgecolor="0.75", facecolor="white", borderpad=0.55, fontsize=10.6,
-    )
+    ax.axvline(6, color='#d62728', linestyle='--', linewidth=1.2, zorder=3)
+    handles = [Line2D([0],[0],marker=marker,color='#1f77b4',lw=0,markersize=5.8,label=label)
+               for method,label,marker in methods]
+    handles.append(Line2D([0],[0],color='#d62728',ls='--',lw=1.2,label='Ledermann bound'))
+    ax.legend(handles=handles,loc='upper right',ncol=1,
+              frameon=True,framealpha=.95,edgecolor='0.75',facecolor='white',
+              borderpad=.55,fontsize=10.0,columnspacing=1.2)
     fig.subplots_adjust(left=0.255, right=0.985, top=0.96, bottom=0.055)
     fig.savefig(OUT / "factor_count_overview.pdf", dpi=190, facecolor="white",
                 bbox_inches="tight", pad_inches=0.03)

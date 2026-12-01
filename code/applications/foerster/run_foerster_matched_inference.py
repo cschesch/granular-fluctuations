@@ -1,4 +1,4 @@
-"""Moving-block directional-bootstrap UCLs for the matched FSW comparison.
+"""Moving-block derivative bootstrap UCLs for the matched FSW comparison.
 
 Keep weights and propagation fixed. Account jointly for grouped covariance and
 the estimated two-factor variance denominator. The latter is smooth locally;
@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from mgp_core import (RUN_OUTPUT_CACHE, analysis_block_length, build_lpt_grouped_data,
+    ANALYSIS_BOOTSTRAP_DRAWS,
                       choose_solver, moving_block_indices, sample_cov,
                       solve_grouped_mgp_dual)
 from near_optimal import delta_rate, near_optimal_derivative
@@ -41,7 +42,7 @@ def main():
         rng = np.random.default_rng(20261020 + j)
         block = analysis_block_length(t)
         directions, dd, dd_check = [], [], []
-        for _ in range(1000):
+        for _ in range(ANALYSIS_BOOTSTRAP_DRAWS):
             idx = moving_block_indices(t, block, rng)
             directions.append(np.sqrt(t) * (sample_cov(grouped[idx]) - cg))
             h = np.sqrt(t) * (sample_cov(x[idx]) - ce)
@@ -52,13 +53,13 @@ def main():
         if not ok.all():
             raise RuntimeError('Directional SDP failed')
         derivative = (scale * level - estimate * np.array(dd)) / denominator
-        ucl = min(1., estimate - np.quantile(derivative, .05) / np.sqrt(t))
-        row = dict(period=f'{start}--{end}', T=t, block_length=block, bootstrap_b=1000,
+        ucl = min(1., estimate - np.quantile(derivative, .05, method="weibull") / np.sqrt(t))
+        row = dict(period=f'{start}--{end}', T=t, block_length=block, bootstrap_b=ANALYSIS_BOOTSTRAP_DRAWS,
                    matched_mgp_ceiling=estimate, moving_block_gradient_ucl95=ucl,
-                   moving_block_gradient_lcl05=max(0., estimate-np.quantile(derivative,.95)/np.sqrt(t)),
+                   moving_block_gradient_lcl05=max(0., estimate-np.quantile(derivative,.95, method="weibull")/np.sqrt(t)),
                    denominator=denominator, delta_T=delta_rate(t), seed=20261020+j)
         rows.append(row)
-        draws.append(pd.DataFrame(dict(period=row['period'], draw=np.arange(1000), derivative=derivative)))
+        draws.append(pd.DataFrame(dict(period=row['period'], draw=np.arange(ANALYSIS_BOOTSTRAP_DRAWS), derivative=derivative)))
         print(row, flush=True)
     result = pd.DataFrame(rows)
     result.to_pickle(RUN_OUTPUT_CACHE / 'foerster_matched_inference.pkl')

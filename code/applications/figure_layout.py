@@ -14,14 +14,15 @@ HIERARCHY = [
     ("World economy", ["GDP (PPP) by country", "Public debt by country", "Private debt by country", "Mkt cap by country"]),
     ("Sector networks", ["No I/O network or lags", "Carvalho–Gabaix (2013)",
                        "Acemoglu et al. (2012)", "Foerster et al. (2011)", "Atalay (2017)"]),
-    ("Firm networks", ["Stella (2015)", "Welburn et al. (2020)",
+    ("Firm networks", ["Stella (2015): Sparse", "Stella (2015): Dense", "Welburn et al. (2020)",
                        "Herskovic et al. (2020)"]),
 ]
 
 
 # Asterisks mark reconstructions of unavailable empirical inputs.
 APPROXIMATE_REPLICATIONS = {
-    "Stella (2015)",
+    "Stella (2015): Sparse",
+    "Stella (2015): Dense",
     "Herskovic et al. (2020)",
     "Welburn et al. (2020)",
 }
@@ -40,8 +41,14 @@ def hierarchy_positions():
     return positions, headings, y
 
 
+def application_label(item):
+    """Put a reconstruction star after the citation, before a variant suffix."""
+    citation, separator, variant = item.partition(": ")
+    return citation + ("*" if item in APPROXIMATE_REPLICATIONS else "") + (" " + variant if separator else "")
+
+
 def tick_labels(positions):
-    return [item + ("*" if item in APPROXIMATE_REPLICATIONS else "") for item in positions]
+    return [application_label(item) for item in positions]
 
 
 def format_application_rows(ax, positions, headings, ymax, *, fontsize=12, heading_x=-.012):

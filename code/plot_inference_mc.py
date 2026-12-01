@@ -18,7 +18,7 @@ from scipy.stats import norm
 
 METHODS=('normal','bootstrap','gradient_bootstrap','subsampling')
 LABELS={'normal':'Normal','bootstrap':'Naive bootstrap',
-        'gradient_bootstrap':'Directional bootstrap','subsampling':'Subsampling'}
+        'gradient_bootstrap':'Derivative bootstrap','subsampling':'Subsampling'}
 COLORS={'normal':'tab:red','bootstrap':'tab:orange',
         'gradient_bootstrap':'tab:blue','subsampling':'tab:green'}
 MARKERS={'normal':'^','bootstrap':'s','gradient_bootstrap':'o','subsampling':'D'}
@@ -103,10 +103,11 @@ def coverage(results,meta):
     axes[0].set_ylabel(r'Coverage of $\tilde\gamma$ by the 95% UCL')
     axes[0].legend(loc='lower right',ncol=1)
     save(fig,'mc_new_coverage')
+    return rows, cov
 
 
 def preferred(rows,cov):
-    """Use the block directional procedure for serially dependent designs."""
+    """Use the block derivative bootstrap for serially dependent designs."""
     selected=[]
     for row in rows.itertuples():
         method='block_gradient_bootstrap' if row.rho else 'gradient_bootstrap'
@@ -236,6 +237,67 @@ def tolerance(sweep_results,delta_results,meta):
     axes[1].legend([handles[i] for i in order],[labels[i] for i in order],
                    loc='lower left',ncol=2,fontsize=9)
     save(fig,'mc_new_delta')
+    return d
+
+
+def write_simulation_statistics(sweep, coverage_rows, design_rows, tolerance_rows, main_results, meta):
+    """Record the quantities discussed alongside the simulation exhibits."""
+    coverage_rows = coverage_rows[coverage_rows.method.isin(METHODS)]
+    coverage = coverage_rows.pivot(
+        index=["regular", "T"], columns="method", values="cover_upper_estimand"
+    ).rename(columns=LABELS)
+    moments = sweep.set_index(["regular", "T"])[["skew", "bias", "bias_se"]].rename(
+        columns={"bias": "Bias (pp)", "bias_se": "Bias MC SE (pp)"}
+    )
+    moments[["Bias (pp)", "Bias MC SE (pp)"]] *= 100
+    methods = [LABELS[method] for method in METHODS]
+    coverage = moments.join(coverage[methods] * 100).reset_index()
+    coverage["regular"] = coverage["regular"].map({True: "Regular", False: "Non-regular"})
+    coverage = coverage.rename(columns={"regular": "Population"})
+    nonregular = sweep.loc[~sweep.regular].sort_values("T")
+    slope = np.polyfit(np.log(nonregular["T"]), np.log(nonregular.bias.abs()), deg=1)[0]
+
+    tolerance = tolerance_rows[tolerance_rows["T"].ge(1000)]
+    median_limits = tolerance.groupby(["regular", "T"]).median_upper.agg(["min", "max"])
+    regular = tolerance_rows[tolerance_rows["T"].ge(100) & tolerance_rows.regular]
+
+    design_summary = design_rows[[
+        "design", "gamma0", "gamma_bar0", "median_upper", "bias",
+        "cover_upper_estimand", "cover_upper_truth",
+    ]].copy()
+    for column in design_summary.columns.drop("design"):
+        design_summary[column] *= 100
+    design_summary = design_summary.rename(columns={
+        "gamma0": "Full ceiling", "gamma_bar0": "Grouped ceiling",
+        "median_upper": "Median UCL", "bias": "Bias (pp)",
+        "cover_upper_estimand": "Grouped coverage", "cover_upper_truth": "Full coverage",
+    })
+    _, serial, _ = frames(main_results)
+    ar60 = serial[serial.design.eq("ar60")].set_index("method")
+    replicates = int(meta["replications"])
+    coverage_mcse = 100 * np.sqrt(0.95 * 0.05 / replicates)
+
+    lines = [
+        "Monte Carlo analysis",
+        f"Replications per design: {replicates:,}",
+        f"Bootstrap draws per replication: {int(meta['bootstrap_draws']):,}",
+        f"Monte Carlo standard error at 95% coverage: {coverage_mcse:.3f} pp",
+        "",
+        "Coverage of the grouped ceiling by each method's 95% upper limit (%)",
+        coverage.to_string(index=False, float_format=lambda x: f"{x:.3f}"),
+        f"Non-regular bias: slope of log absolute bias on log T: {slope:.3f}",
+        "",
+        "Sensitivity across designs (percent unless indicated)",
+        design_summary.to_string(index=False, float_format=lambda x: f"{x:.3f}"),
+        f"AR(1) with rho=0.6, iid derivative coverage: {ar60.loc['gradient_bootstrap', 'cover_upper_estimand']:.3%}",
+        f"AR(1) with rho=0.6, moving-block derivative coverage: {ar60.loc['block_gradient_bootstrap', 'cover_upper_estimand']:.3%}",
+        "",
+        f"Maximum range of median UCLs across tolerances for T >= 1000: "
+        f"{100 * (median_limits['max'] - median_limits['min']).max():.3f} pp",
+        f"Minimum coverage across tolerances in the regular population for T >= 100: "
+        f"{regular.cover_upper_estimand.min():.3%}",
+    ]
+    (OUT / "inference_mc_text_results.txt").write_text("\n".join(lines) + "\n")
 
 
 def write_table(d):
@@ -267,8 +329,8 @@ def compustat():
     specs=[('Normal approximation',estimate-1.6448536269514722*row.se_share,row.normal_ucl95),
            ('Naive bootstrap',row.bootstrap_p05,row.bootstrap_p95),
            ('Block naive bootstrap',row.moving_block_bootstrap_p05,row.moving_block_bootstrap_p95),
-           ('Directional bootstrap',row.gradient_bootstrap_p05,row.gradient_bootstrap_p95),
-           ('Block directional bootstrap',row.moving_block_gradient_bootstrap_p05,row.moving_block_gradient_bootstrap_p95),
+           ('Derivative bootstrap',row.gradient_bootstrap_p05,row.gradient_bootstrap_p95),
+           ('Block derivative bootstrap',row.moving_block_gradient_bootstrap_p05,row.moving_block_gradient_bootstrap_p95),
            ('Subsampling',sub['subsample_p05'],sub['subsample_p95'])]
     fig,ax=plt.subplots(figsize=(7.8,3.6))
     for i,(label,low,high) in enumerate(specs):
@@ -282,6 +344,18 @@ def compustat():
     ax.xaxis.set_major_formatter(PercentFormatter(100,decimals=0))
     ax.set_xlabel('Granularity ceiling')
     save(fig,'mc_new_compustat_intervals')
+    lines = [
+        f"Quarterly Compustat sales (N={int(row.N)}, T={int(row['T'])}, M={int(row.M)})",
+        f"Granularity ceiling: {estimate:.4%}",
+        "90% intervals (upper endpoints are one-sided 95% upper limits)",
+        *(f"{label}: [{low:.4%}, {high:.4%}]" for label, low, high in specs),
+    ]
+    directional_bias = row.get("moving_block_directional_bias", np.nan)
+    if np.isfinite(directional_bias):
+        lines.append(f"Mean moving-block directional draw divided by sqrt(T): {100 * directional_bias:.4f} pp")
+    else:
+        lines.append("Rerun the quarterly estimator to record the moving-block directional bias.")
+    (OUT / "compustat_inference_text_results.txt").write_text("\n".join(lines) + "\n")
 
 
 def main():
@@ -295,12 +369,13 @@ def main():
         compustat(); return
     data=load_simulations(args.input)
     meta=data.get('meta',{})
-    coverage(data['sweep'],meta)
+    sweep, coverage_rows = coverage(data['sweep'], meta)
     merged=designs(data['main'])
     qq(data['sweep'],meta)
     bias(data['sweep'],meta)
-    tolerance(data['sweep'],data['delta'],meta)
+    tolerance_rows = tolerance(data['sweep'], data['delta'], meta)
     write_table(merged)
+    write_simulation_statistics(sweep, coverage_rows, merged, tolerance_rows, data["main"], meta)
     if not args.simulation_only:
         compustat()
 

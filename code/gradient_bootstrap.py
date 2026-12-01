@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gradient-bootstrap inference for grouped granularity bounds.
+"""Derivative bootstrap inference for grouped granularity bounds.
 
 Resample the grouped covariance and estimate the share's directional
 response over a near-optimal set of dual solutions. Both independent
@@ -69,7 +69,7 @@ class ShareDirectionalDerivative:
         value, ok = near_optimal_derivative(directions, self.sigma, self.cap)
         self._face_solves += int(ok.sum())
         self._face_fallbacks += int((~ok).sum())
-        return require_solved(value, ok, "Gradient-bootstrap derivative")
+        return require_solved(value, ok, "Derivative bootstrap direction")
 
     def level(self, hmat: np.ndarray) -> float:
         return float(self.levels(np.asarray(hmat, dtype=float)[None])[0])
@@ -79,7 +79,7 @@ class ShareDirectionalDerivative:
         trace = directions.sum(axis=(-2, -1))
         stats = self.levels(directions) / self.a - self.g_hat * trace / self.a
         if not np.isfinite(stats).all():
-            raise RuntimeError("Nonfinite gradient-bootstrap share derivative")
+            raise RuntimeError("Nonfinite share derivative in the derivative bootstrap")
         return stats
 
     def share(self, hmat: np.ndarray) -> float:
@@ -93,9 +93,9 @@ def _share_from_cov(sigma: np.ndarray, solver: str) -> float:
 
 
 def _ci(g_hat, d, t, lo=0.05, hi=0.95):
-    """Invert the gradient-bootstrap law: [g_hat - q_hi/sqrt(T), g_hat - q_lo/sqrt(T)]."""
+    """Invert the derivative bootstrap law: [g_hat - q_hi/sqrt(T), g_hat - q_lo/sqrt(T)]."""
     rt = np.sqrt(t)
-    return float(g_hat - np.quantile(d, hi) / rt), float(g_hat - np.quantile(d, lo) / rt)
+    return float(g_hat - np.quantile(d, hi, method="weibull") / rt), float(g_hat - np.quantile(d, lo, method="weibull") / rt)
 
 
 def moving_block_gradient_ci(
@@ -107,7 +107,7 @@ def moving_block_gradient_ci(
     lo: float = 0.05,
     hi: float = 0.95,
 ) -> dict[str, object]:
-    """Moving-block gradient interval without ordinary-bootstrap SDP refits."""
+    """Moving-block derivative bootstrap interval without ordinary-bootstrap SDP refits."""
     x = np.asarray(x, dtype=float)
     if x.ndim != 2:
         raise ValueError("x must be a T by M matrix")
@@ -144,7 +144,7 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
                      solver: str, progress_every: int = 100,
                      checkpoint_path: Path | None = None,
                      checkpoint_every: int | None = None) -> dict:
-    """Plain + gradient (shared iid draws) and block + block-gradient (shared block draws)."""
+    """Naive and derivative bootstraps, paired within iid and moving-block draws."""
     t, m = x.shape
     sig_hat = sample_cov(x)
     dd = ShareDirectionalDerivative(sig_hat, solver, t)
@@ -155,7 +155,7 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
     idx_iid = [rng.choice(t, size=t, replace=True) for _ in range(b)]
     idx_blk = [moving_block_indices(t, block_length, rng) for _ in range(b)]
     shape = "regular" if dd.regular else "non-regular"
-    print(f"[gradient_bootstrap] B={b}, block_length={block_length}, M={m}, "
+    print(f"[derivative bootstrap] B={b}, block_length={block_length}, M={m}, "
           f"min over near-optimal set delta_T={dd.delta:.4f} (T={t}); "
           f"diagnostics: common rank r={dd.r}, k_bar={ledermann_bound(m):.1f} ({shape}) "
           f"(shared draws)", flush=True)
@@ -179,25 +179,25 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
         if not existing.empty:
             stamped = existing.get("estimator_id")
             if stamped is None:
-                print(f"[gradient_bootstrap] discarding unstamped checkpoint "
+                print(f"[derivative bootstrap] discarding unstamped checkpoint "
                       f"{checkpoint_path} (predates the near-optimal estimator)", flush=True)
                 existing = existing.iloc[0:0]
             else:
                 bad = int((stamped != estimator_id).sum())
                 if bad:
-                    print(f"[gradient_bootstrap] discarding {bad} checkpointed draws from a "
+                    print(f"[derivative bootstrap] discarding {bad} checkpointed draws from a "
                           f"different estimator (want {estimator_id})", flush=True)
                 existing = existing[stamped == estimator_id]
         if not existing.empty:
             if not {"solver_policy", "directional_solved"}.issubset(existing.columns):
-                print("[gradient_bootstrap] recomputing checkpoint without solver validation", flush=True)
+                print("[derivative bootstrap] recomputing checkpoint without solver validation", flush=True)
                 existing = existing.iloc[0:0]
             else:
                 verified = (existing["solver_policy"].eq(SOLVER_POLICY_VERSION)
                             & existing["directional_solved"].eq(True)
                             & np.isfinite(existing[["g_share", "directional_stat"]]).all(axis=1))
                 if not verified.all():
-                    print(f"[gradient_bootstrap] recomputing {int((~verified).sum())} unverified draws", flush=True)
+                    print(f"[derivative bootstrap] recomputing {int((~verified).sum())} unverified draws", flush=True)
                 existing = existing.loc[verified]
         if not existing.empty:
             existing = existing[
@@ -218,7 +218,7 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
                 n_iid = sum(1 for family, _ in rows_by_key if family == "iid")
                 n_block = sum(1 for family, _ in rows_by_key if family == "block")
                 print(
-                    f"[gradient_bootstrap] resuming from {checkpoint_path} "
+                    f"[derivative bootstrap] resuming from {checkpoint_path} "
                     f"(iid {n_iid}/{b}, block {n_block}/{b})",
                     flush=True,
                 )
@@ -234,7 +234,7 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
         ]
         atomic_write_pickle(pd.DataFrame(ordered), checkpoint_path)
         print(
-            f"[gradient_bootstrap] checkpointed {len(ordered)}/{2 * b} draw-family rows "
+            f"[derivative bootstrap] checkpointed {len(ordered)}/{2 * b} draw-family rows "
             f"-> {checkpoint_path}",
             flush=True,
         )
@@ -272,7 +272,7 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
                 ]
                 elapsed = time.time() - start
                 print(
-                    f"[gradient_bootstrap:{family}] draw {j:>4}/{b}: "
+                    f"[derivative bootstrap:{family}] draw {j:>4}/{b}: "
                     f"mean_g={np.mean([r['g_share'] for r in family_rows]):.4f}, "
                     f"mean_d={np.mean([r['directional_stat'] for r in family_rows]):+.4f}, "
                     f"last_d={float(row['directional_stat']):+.4f}, "
@@ -296,18 +296,18 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
     block_rows = rows[rows["family"] == "block"].sort_values("draw")
     if len(iid_rows) < b or len(block_rows) < b:
         raise RuntimeError(
-            f"Gradient bootstrap checkpoint incomplete: iid {len(iid_rows)}/{b}, "
+            f"Derivative bootstrap checkpoint incomplete: iid {len(iid_rows)}/{b}, "
             f"block {len(block_rows)}/{b}."
         )
     g_iid = iid_rows["g_share"].to_numpy(dtype=float)
     d_iid = iid_rows["directional_stat"].to_numpy(dtype=float)
     g_blk = block_rows["g_share"].to_numpy(dtype=float)
     d_blk = block_rows["directional_stat"].to_numpy(dtype=float)
-    print(f"[gradient_bootstrap] near-optimal solves={dd._face_solves}, "
+    print(f"[derivative bootstrap] near-optimal solves={dd._face_solves}, "
           f"fallbacks={dd._face_fallbacks}", flush=True)
 
-    boot_lo, boot_hi = float(np.quantile(g_iid, 0.05)), float(np.quantile(g_iid, 0.95))
-    block_lo, block_hi = float(np.quantile(g_blk, 0.05)), float(np.quantile(g_blk, 0.95))
+    boot_lo, boot_hi = float(np.quantile(g_iid, 0.05, method="weibull")), float(np.quantile(g_iid, 0.95, method="weibull"))
+    block_lo, block_hi = float(np.quantile(g_blk, 0.05, method="weibull")), float(np.quantile(g_blk, 0.95, method="weibull"))
     grad_lo, grad_hi = _ci(g_hat, d_iid, t)
     bgrad_lo, bgrad_hi = _ci(g_hat, d_blk, t)
     return {
@@ -316,6 +316,7 @@ def bootstrap_family(x: np.ndarray, b: int, block_length: int, rng: np.random.Ge
         "block_mean": float(np.mean(g_blk)), "block_low": block_lo, "block_high": block_hi,
         "gradient_low": grad_lo, "gradient_high": grad_hi,
         "block_gradient_low": bgrad_lo, "block_gradient_high": bgrad_hi,
+        "block_directional_bias": float(np.mean(d_blk) / np.sqrt(t)),
         "gradient_ucl95": grad_hi, "block_gradient_ucl95": bgrad_hi,
         "directional_common_rank": dd.r,
         "directional_regular": dd.regular,

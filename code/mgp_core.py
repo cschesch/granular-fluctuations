@@ -38,7 +38,8 @@ from scipy.stats import norm
 
 
 Z95 = float(norm.ppf(0.95))
-ANALYSIS_BOOTSTRAP_DRAWS = 1000
+# With 999 draws, type-6 quantiles land on exact ranks at the reported levels.
+ANALYSIS_BOOTSTRAP_DRAWS = 999
 _DUAL_PROBLEM_CACHE: dict[int, tuple[cp.Problem, cp.Parameter, cp.Variable]] = {}
 _INSTALLED_SOLVERS: set[str] | None = None
 
@@ -557,8 +558,7 @@ def resample_mgp(
     if b <= 0:
         return pd.DataFrame()
 
-    t, m = x.shape
-    sigma = sample_cov(x) if mode == "gaussian_covariance" else None
+    t = len(x)
     progress_every = max(1, int(progress_every))
     checkpoint_every = progress_every if checkpoint_every is None else max(1, int(checkpoint_every))
 
@@ -603,9 +603,6 @@ def resample_mgp(
                 raise ValueError("moving_block_bootstrap requires block_length.")
             idx = moving_block_indices(t, block_length, rng)
             xb = x[idx]
-        elif mode == "gaussian_covariance":
-            idx = None
-            xb = rng.multivariate_normal(mean=np.zeros(m), cov=sigma, size=t)
         else:
             raise ValueError(f"Unknown resampling mode {mode!r}")
 
@@ -653,14 +650,16 @@ def resample_mgp(
 
 
 def summarize_distribution(values: pd.Series, prefix: str) -> dict[str, float]:
+    values = values.dropna()
     if values.empty:
         return {}
+    low, median, high = np.quantile(values.to_numpy(dtype=float), [.05, .50, .95], method="weibull")
     return {
         f"{prefix}_mean": float(values.mean()),
         f"{prefix}_std": float(values.std(ddof=1)),
-        f"{prefix}_p05": float(values.quantile(0.05)),
-        f"{prefix}_p50": float(values.quantile(0.50)),
-        f"{prefix}_p95": float(values.quantile(0.95)),
+        f"{prefix}_p05": float(low),
+        f"{prefix}_p50": float(median),
+        f"{prefix}_p95": float(high),
     }
 
 
@@ -675,7 +674,19 @@ def default_subsample_length(t: int, m: int, exponent: float = 2.0 / 3.0) -> int
     """
     if t <= 2:
         raise ValueError(f"Subsampling needs T>2, got T={t}.")
-    return int(min(t - 1, max(3, np.floor(t ** exponent))))
+    ell = int(t ** exponent)
+    # Floating-point powers can round down at perfect cubes, including T=1000.
+    if exponent == 2.0 / 3.0 and (ell + 1) ** 3 <= int(t) ** 2:
+        ell += 1
+    return min(t - 1, max(2, ell))
+
+
+def subsample_starts(t: int, ell: int, n_max: int) -> np.ndarray:
+    """Keep contiguous windows evenly spaced across the sample, including both ends."""
+    starts = np.arange(t - ell + 1)
+    if starts.size > n_max:
+        starts = np.linspace(0, starts.size - 1, n_max).round().astype(int)
+    return starts
 
 
 def subsample_indices(t: int, ell: int, n_sub: int, rng: np.random.Generator,
@@ -684,16 +695,13 @@ def subsample_indices(t: int, ell: int, n_sub: int, rng: np.random.Generator,
 
     overlapping=True returns contiguous blocks (Politis--Romano subsampling for a
     dependent series): all T-ell+1 blocks if there are at most n_sub of them, else
-    a random subset of n_sub block start points. overlapping=False returns random
+    evenly spaced block start points up to the cap n_sub. overlapping=False returns random
     size-ell subsets without replacement (the i.i.d. case of ST00 Assumption 1).
     """
     if ell > t:
         raise ValueError(f"Subsample size {ell} exceeds T={t}.")
     if overlapping:
-        starts = np.arange(t - ell + 1)
-        if len(starts) > n_sub:
-            starts = np.sort(rng.choice(starts, size=n_sub, replace=False))
-        return [np.arange(s, s + ell) for s in starts]
+        return [np.arange(s, s + ell) for s in subsample_starts(t, ell, n_sub)]
     return [np.sort(rng.choice(t, size=ell, replace=False)) for _ in range(n_sub)]
 
 
@@ -791,10 +799,10 @@ def subsampling_summary(draws: pd.DataFrame, g_hat: float, t: int, alpha: float 
         return {}
     L = draws["L"].to_numpy(dtype=float)
     rt = np.sqrt(t)
-    w_lo = float(np.quantile(L, alpha / 2.0))
-    w_hi = float(np.quantile(L, 1.0 - alpha / 2.0))
-    w_med = float(np.quantile(L, 0.5))
-    w_a = float(np.quantile(L, alpha))
+    w_lo = float(np.quantile(L, alpha / 2.0, method="weibull"))
+    w_hi = float(np.quantile(L, 1.0 - alpha / 2.0, method="weibull"))
+    w_med = float(np.quantile(L, 0.5, method="weibull"))
+    w_a = float(np.quantile(L, alpha, method="weibull"))
     return {
         "subsample_ell": int(draws["ell"].iloc[0]),
         "subsample_n": int(len(draws)),

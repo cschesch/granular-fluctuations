@@ -2,7 +2,7 @@
 """Batched semidefinite-program solver for the Monte Carlo experiments.
 
 Solves grouped and weighted granularity problems and reduced-face directional
-problems. The current gradient bootstrap uses near_optimal.py instead.
+problems. The current derivative bootstrap uses near_optimal.py instead.
 Returns estimates and convergence diagnostics.
 See NUMERICAL_METHODS.md for the derivation and tests/test_inference_mc.py
 for comparisons with the reference solver.
@@ -495,7 +495,7 @@ def face_is_bounded(corank: int, heywood: int, m: int) -> bool:
 
     With the exact optimal face and Sigma > 0, a recession direction R would
     satisfy <R, Sigma> = 0, forcing R = 0. Estimating the null space and active
-    coordinates can enlarge that face. The current gradient bootstrap avoids
+    coordinates can enlarge that face. The current derivative bootstrap avoids
     this construction by using a near-optimal objective cap.
     """
     return corank + heywood < m
@@ -524,7 +524,7 @@ def directional_derivative_batch(
     rejected or the program did not solve, so the single-dual value <Y*, H> was
     substituted. That substitution need not equal the directional derivative at
     a nonregular point. This routine is separate from the current near-optimal
-    gradient bootstrap.
+    derivative bootstrap.
     """
     directions = _as_batch(directions)
     ystar = np.asarray(ystar, dtype=float)

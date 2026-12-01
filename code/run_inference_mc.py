@@ -20,23 +20,23 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 import inference_mc as mc
-from mgp_core import RUN_OUTPUT_CACHE, atomic_write_pickle
+from mgp_core import ANALYSIS_BOOTSTRAP_DRAWS, RUN_OUTPUT_CACHE, atomic_write_pickle
 
 BASE=dict(n=1000,zeta=1.,r=3,m=10,t=100,seed=20260901)
 T_GRID=(50,100,250,1000,2500,10000)
 CACHE=RUN_OUTPUT_CACHE/'mc_new_checkpoints'
 # Do not reuse simulations produced before failed solves stopped inference.
-CACHE_VERSION='paired-1000-v2'
+CACHE_VERSION='paired-1000-b999-type6-v4'
 REPLICATIONS=1000
-BOOTSTRAP_DRAWS=199
+BOOTSTRAP_DRAWS=ANALYSIS_BOOTSTRAP_DRAWS
 
 
 def simulation_config(smoke=False):
     """Every method uses every replication of the same simulated panels."""
     reps=12 if smoke else REPLICATIONS
     return mc.McConfig(reps=reps,
-        n_boot=39 if smoke else BOOTSTRAP_DRAWS,
-        n_subsample=30 if smoke else 300,seed=0)
+        n_boot=BOOTSTRAP_DRAWS,
+        n_subsample=30 if smoke else ANALYSIS_BOOTSTRAP_DRAWS,seed=0)
 
 
 def design(name,label,**changes):
@@ -52,7 +52,7 @@ def selected_draw():
     The saved audit records the selection and its certificates.
     """
     path=RUN_OUTPUT_CACHE/'selected_nonregular_zipf_r3.json'
-    if not path.exists():
+    if not path.is_file() or not path.with_suffix('.npz').is_file():
         from find_nonregular_zipf_population import main
         main()
     result=json.loads(path.read_text())

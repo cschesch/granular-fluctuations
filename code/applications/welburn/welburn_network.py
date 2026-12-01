@@ -22,7 +22,7 @@ from mgp_core import ROOT, build_lpt_grouped_data
 from applications.compustat.run_compustat_quarterly import load_compustat_panel
 from applications.panels import load_gdp_deflator
 import welburn_population_logit
-from wrds_inputs import ANALYSIS_LAST_QUARTER, wrds_path
+from wrds_inputs import COMPUSTAT_LAST_QUARTER, wrds_path
 
 PRIVATE = ROOT / 'code/.cache/firm_networks/welburn_three_sources'
 RAW = ROOT / 'data/welburn2020/wrds_inputs'
@@ -286,7 +286,7 @@ def build_welburn_inputs(*, refresh_inputs=False, use_cache=True):
     known = pd.read_parquet(OBSERVED)[['gvkey', 'customer_gvkey']].drop_duplicates()
     model, fit_fingerprint = load_link_model(means_full, known)
     panel = load_compustat_panel(argparse.Namespace(
-        compustat_csv=wrds_path('compustat_quarterly_sales'), last_date=ANALYSIS_LAST_QUARTER,
+        compustat_csv=wrds_path('compustat_quarterly_sales'), last_date=COMPUSTAT_LAST_QUARTER,
         T=100, coverage_threshold=.8, use_panel_cache=True, refresh_panel_cache=False))
     levels = quarterly_levels(panel)
     levels.index = pd.Index(levels.index.astype(str).str.zfill(6))

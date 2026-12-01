@@ -7,6 +7,8 @@ in [tested_environment.txt](tested_environment.txt). The checks used one
 BLAS/OpenMP thread and two Numba threads. CI repeats the clean installation and
 fast/numerical checks on Ubuntu with Python 3.11. A separate CI job verifies
 release-file integrity and rebuilds the three public-data reference applications.
+Current smoke and public-data checks use 999 bootstrap draws. The timings
+below describe the earlier runs and their original draw counts.
 
 | Measured check | Settings | Elapsed time | Peak process RSS |
 | --- | --- | ---: | ---: |

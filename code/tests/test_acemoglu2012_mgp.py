@@ -52,7 +52,9 @@ def main() -> int:
         primitive.to_numpy(float), influence.to_numpy(float), 10
     )
     result = mgp_share(grouped, choose_solver("auto"))
-    assert np.isclose(result["mgp_share"], 0.03724451368618636, rtol=0, atol=1e-9)
+    # The stable LPT sort breaks shipment-size ties in SIC order. The earlier
+    # reference of 0.0372445 assigned six pairs of equal-size SICs differently.
+    assert np.isclose(result["mgp_share"], 0.03637585858340738, rtol=0, atol=1e-9)
     print("Acemoglu et al. replication and manufacturing-MGP checks passed.")
     return 0
 

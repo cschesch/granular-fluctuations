@@ -20,6 +20,11 @@ order. To inspect a section:
 python code/run_replication.py simulations --plan
 ```
 
+Quarterly Compustat sales and labor productivity use 100 growth observations
+from 2000Q1 through 2024Q4, with fixed 1999Q4 sales weights. The Welburn application
+uses the same quarterly sales cohort and initial quarter. These applications and
+their diagnostics share `COMPUSTAT_LAST_QUARTER` in `wrds_inputs.py`.
+
 Each run records completed, skipped and failed analyses, reasons, selected input
 files, command logs and timings in `output/run_report.json`. The report is updated
 as execution progresses, with a copy beside each run's logs. Use `--strict` to
@@ -30,6 +35,13 @@ numbers; check those separately below.
 Paper WRDS filenames are pinned beside each source. Explicitly select newer
 local exports with `python code/run_replication.py --inputs latest`; their paths
 and checksums are recorded. Such a run is not a replication of the pinned inputs.
+
+LPT preserves panel order within equal-size ties and selects the lowest-index
+bucket when bucket loads tie.
+
+Production bootstrap intervals use 999 draws and type-6 quantiles. The inference simulations
+retain 1,000 simulated panels per design. Subsampling uses overlapping windows
+of length floor(T^(2/3)) and keeps at most 999 evenly spaced windows.
 
 ## Modules
 
@@ -75,12 +87,12 @@ deliberately smaller than the paper settings and never replace paper estimates.
 
 `python code/check_public_results.py` rebuilds the three public reference
 applications in a temporary checkout, verifies their input hashes and runs the
-strict numerical check. It uses 12 bootstrap draws to exercise the pipeline;
-the comparisons cover point estimates and dimensions, not confidence intervals.
+strict numerical check with 999 bootstrap draws. The reference comparisons
+cover point estimates and sample dimensions.
 
 ## Generated files
 
-Figures, tables and run reports are written to `output/`. Prepared data,
+Figures, tables, text records and run reports are written to `output/`. Prepared data,
 estimates, logs and checkpoints are stored in `code/.cache/`. These folders
 are created automatically and are ignored by Git.
 
@@ -92,3 +104,27 @@ without solver-success metadata are recomputed. Clean-panel caches are retained.
 M-sweep redraws also validate the inference version; plotting-only edits do not
 invalidate estimates. Retired research results belong in `archive/`, outside the
 active caches. Stella preserves replaced results under `archive/stella_results/`.
+
+## Factor-count figure
+
+`run_factor_count_tests.py` reconstructs each available application's ten
+grouped series from the application inputs. It fits Gaussian LR, Hayakawa RLS,
+and ADF J to the same observations. A test whose weighting matrix cannot be
+estimated is left blank. Each fit is cached by the grouped observations,
+numerical code and optimizer settings. To refit after running the applications:
+
+```sh
+python code/run_factor_count_tests.py --force
+python code/plot_factor_count_overview.py
+```
+
+The default uses 128 ML starts and 64 ADF starts. The figure reads
+`code/.cache/run_outputs/factor_count_tests_summary.csv`. The text record counts
+Gaussian LR rank rejections across the available applications.
+
+## Numbers quoted in the paper
+
+Text records in `output/` contain the prose-only calculations. See the
+[output map](EXHIBITS.md#numbers-quoted-in-the-paper) for their producers.
+Each run also retains the command logs under `code/.cache/run_outputs/logs/`.
+The paths to those logs and the text records appear in `output/run_report.json`.

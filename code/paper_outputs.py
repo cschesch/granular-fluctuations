@@ -18,17 +18,29 @@ OUTPUT = ROOT / "output"
 INTERMEDIATES = CODE_DIR / ".cache" / "nonpaper_outputs"
 RUN_REPORT = OUTPUT / "run_report.json"
 RUN_FILES = {"run_report.json", "result_checks.json"}
+TEXT_RESULTS = {
+    "acemoglu_network_robustness.txt",
+    "aggregate_growth_comparisons.txt",
+    "atalay_elasticity_profile.txt",
+    "carvalho_gabaix_levels.txt",
+    "carvalho_gabaix_moderation.txt",
+    "compustat_inference_text_results.txt",
+    "compustat_sales_robustness.txt",
+    "factor_count_text_results.txt",
+    "forbes_aggregate_comparison.txt",
+    "grouped_giv_text_results.txt",
+    "grouping_text_results.txt",
+    "inference_mc_text_results.txt",
+}
 
 # This list also lets the replication checkout run without the manuscript.
 EXHIBITS = {
     "atalay_elasticity_profile.pdf",
     "atalay_surface_comparison.pdf",
-    "bea_granular_ceiling_figure1.pdf",
     "compustat_industry_dependence_ci.pdf",
     "factor_count_overview.pdf",
     "figure1.pdf",
     "figure1_hmgp.pdf",
-    "firm_granular_volatility.pdf",
     "lpt_compustat_qtr.pdf",
     "lpt_foerster_net_M10.pdf",
     "mc_new_bias.pdf",
@@ -39,7 +51,6 @@ EXHIBITS = {
     "mc_new_limit_law.pdf",
     "mc_new_tightness.pdf",
     "msweep_combined.pdf",
-    "sales_factor_averaging.pdf",
     "table_applications_homoskedastic.tex",
     "table_applications_vertical.tex",
     "table_foerster_matched_tabular.tex",
@@ -84,7 +95,7 @@ def collect_outputs(names: set[str]) -> None:
     """Keep paper figures, tables, and run reports in output/; move other files to the cache."""
     INTERMEDIATES.mkdir(parents=True, exist_ok=True)
     for item in OUTPUT.iterdir():
-        if item.name in names or item.name in RUN_FILES:
+        if item.name in names | RUN_FILES | TEXT_RESULTS:
             continue
         destination = INTERMEDIATES / item.name
         if item.is_dir() and not item.is_symlink() and destination.is_dir():
@@ -95,27 +106,20 @@ def collect_outputs(names: set[str]) -> None:
 
 
 def sync_outputs(manuscript: Path, names: set[str]) -> None:
-    """Replace the manuscript's output folder with the checked figures and tables."""
+    """Update exhibits individually so Dropbox keeps the output folder in place."""
     parent = manuscript.resolve().parent
     destination = parent / "output"
     if destination.is_symlink() or destination.resolve() == OUTPUT.resolve():
         raise ValueError("Expected a separate, real manuscript output directory")
     with TemporaryDirectory(prefix=".paper-output-", dir=parent) as temporary:
-        staging = Path(temporary) / "new"
-        backup = Path(temporary) / "previous"
-        staging.mkdir()
+        staging = Path(temporary)
         for name in sorted(names):
-            shutil.copy2(OUTPUT / name, staging / name)
+            shutil.copyfile(OUTPUT / name, staging / name)
         if paper_files(manuscript) != names:
             raise RuntimeError("The manuscript's output references changed during staging")
-        try:
-            if destination.exists():
-                destination.rename(backup)
-            staging.rename(destination)
-        except BaseException:
-            if backup.exists() and not destination.exists():
-                backup.rename(destination)
-            raise
+        destination.mkdir(exist_ok=True)
+        for name in sorted(names):
+            (staging / name).replace(destination / name)
 
 
 def main() -> None:
@@ -128,7 +132,9 @@ def main() -> None:
     names = EXHIBITS
     if args.manuscript.is_file() or args.action == "sync":
         draft_names = paper_files(args.manuscript)
-        if draft_names != names:
+        if args.action == "sync":
+            names = draft_names
+        elif draft_names != names:
             raise ValueError(f"Update EXHIBITS for the draft's changed files: {sorted(draft_names ^ names)}")
     check_outputs(names, args.since)
     report = json.loads(RUN_REPORT.read_text()) if RUN_REPORT.exists() else {}

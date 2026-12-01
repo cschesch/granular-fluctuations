@@ -10,7 +10,21 @@ def test_paper_simulation_settings():
     from run_inference_mc import simulation_config
     production = simulation_config()
     assert production.reps == 1000
-    assert production.n_boot == 199
+    assert production.n_boot == production.n_subsample == 999
+
+    draws = np.arange(999, 0, -1)
+    np.testing.assert_array_equal(
+        np.quantile(draws, [.025, .05, .95, .975], method="weibull"),
+        [25, 50, 950, 975],
+    )
+    for t in (50, 100, 250, 1000, 2500, 10000):
+        design = mc.Design("window_check", "Window check", t=t)
+        ell = design.subsample_length
+        assert ell**3 <= t**2 < (ell + 1)**3
+        starts = mc.subsample_starts(t, ell, production.n_subsample)
+        assert len(starts) == min(t - ell + 1, 999)
+        assert starts[0] == 0 and starts[-1] == t - ell
+        assert np.ptp(np.diff(starts)) <= 1
 
 
 def test_known_population_certificate():

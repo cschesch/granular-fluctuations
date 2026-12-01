@@ -232,6 +232,9 @@ def main():
                 print(f'zeta={exponent:g}, M={m}; {time.monotonic()-start:.1f}s',flush=True)
         table=pd.DataFrame(rows)
     render(table, a.stem)
+    print("Zipf factor budgets from the power-law threshold "
+          f"(M=10: {r_max_exact(10, 1):.4f}, M=100: {r_max_exact(100, 1):.4f})",
+          flush=True)
     print(table.groupby('zeta').agg(cells=('r','size'),max_excess=('looseness','max'),
                                    max_gap=('max_relative_gap','max')).to_string(),flush=True)
 

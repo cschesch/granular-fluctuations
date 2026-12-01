@@ -27,7 +27,7 @@ differences before updating a reference.
 
 From a complete research checkout, `make -C code syncdraft` replaces the
 manuscript's separate `overleaf/output/` folder with the generated files used
-by the paper. It checks the manuscript's references against `paper_outputs.py`.
+by the paper. It reads the manuscript's file references and updates the linked output folder in place.
 This is separate from replication and does not edit the manuscript.
 
 ## Tests and performance
@@ -35,6 +35,6 @@ This is separate from replication and does not edit the manuscript.
 Keep fast, numerical and source-specific tests discoverable. CI installs the
 pinned environment in a clean Python 3.11 checkout, then runs fast/numerical
 checks and the synthetic smoke test. A separate job checks file integrity and
-rebuilds the public point-estimate references with reduced bootstrap settings.
+rebuilds the public point-estimate references with 999 bootstrap draws.
 Record measured settings and limitations
 in `code/REPRODUCIBILITY.md`; do not label smoke timings as full-paper runtimes.

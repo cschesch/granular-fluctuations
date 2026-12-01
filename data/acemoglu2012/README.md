@@ -22,6 +22,6 @@ python -m applications.acemoglu.run_acemoglu2012_bea1992
 python -m tests.test_acemoglu2012_mgp
 ```
 
-Generated shocks, network matches and the three-specification comparison live
-in `.cache/derived/acemoglu2012/`; the paper's primary summary lives in
-`.cache/run_outputs/`.
+The generated shocks live in `.cache/derived/acemoglu2012/` and the primary
+estimate lives in `.cache/run_outputs/`. The command prints all three
+specifications, including the two sensitivity checks quoted in the manuscript.

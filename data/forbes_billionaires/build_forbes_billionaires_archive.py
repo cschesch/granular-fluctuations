@@ -30,7 +30,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from build_forbes_billionaires import (
+from archive_rows import (
     CSV_COLUMNS,
     OUT,
     dedupe_panel_rows,

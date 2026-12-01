@@ -6,46 +6,35 @@ grouping to sigma_e^2 Diag(bucket squared-weight loads) = sigma_e^2 Lambda, so t
 grouped hMGP is the closed form sigma_e^2 = lambda_min(Lambda^{-1/2} Sigma_tilde
 Lambda^{-1/2}) and the share is sigma_e^2 sum_i w_i^2 over the aggregate variance
 (the model-implied <V, Sigma_eps> for the dynamic network applications).  Inference uses
-the paper's moving-block gradient bootstrap with the minimum-eigenvalue directional
+the paper's moving-block derivative bootstrap with the minimum-eigenvalue directional
 derivative lambda_min(Q'KQ), Q estimated by a shrinking spectral window (see HDeriv).
 
 Every row reuses the application's own loader, the paper-wide M, and the cached
-LPT partition dimensions and block length, with 1,000 moving-block draws.
-Runs no headline estimator. Writes
-../output/figure1_hmgp.pdf and
-the result cache's hmgp_figure1_data.csv.
+LPT partition dimensions and block length, with 999 moving-block draws.
+Writes hmgp_figure1_data.csv for the figure and table builder.
 """
 from __future__ import annotations
-
-import argparse
 
 import numpy as np
 import pandas as pd
 
-from mgp_core import OUTPUT_DIR as OUT, align_sizes_to_panel, build_lpt_grouped_data, sample_cov
+from mgp_core import ANALYSIS_BOOTSTRAP_DRAWS, align_sizes_to_panel, build_lpt_grouped_data, sample_cov
 from gradient_bootstrap import _ci, moving_block_indices
 from near_optimal import delta_rate
 from compute_applications_coefficients import CACHE, clean_panel_moments, summary_path, available_items
-from applications.figure_layout import HIERARCHY, hierarchy_positions, format_application_rows, format_share_axis
 from applications.registry import panel_loaders, innovation_loaders
 from applications.networks import network_variance_matrix
-from applications.stella.paths import CALIBRATION
-# Imported after mgp_core, which points MPLCONFIGDIR at a writable cache.
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.lines import Line2D  # noqa: E402
+from applications.stella.paths import VARIANTS as STELLA_VARIANTS
 from applications.elections import run_election_applications as elec
 from applications.mutual_funds import run_mutual_fund_applications as mutual
 from applications.acemoglu.panel import DERIVED as ACEMOGLU_DERIVED
 from applications.atalay import run_atalay_epsilon as atalay
-from applications.carvalho_gabaix import run_carvalho_gabaix_proxy as cg
 from applications.foerster import run_foerster_epsilon as foerster
 from applications.herskovic import run_herskovic_firm_network as herskovic
 import run_sector_output_baseline as baseline
 from applications.stella import run_stella_firm_network as stella
 from applications.welburn import welburn_network as welburn
-B = 1000
+B = ANALYSIS_BOOTSTRAP_DRAWS
 
 class HDeriv:
     """Directional derivative of the grouped hMGP level c * lambda_min(A), A = L^{-1/2} Sigma L^{-1/2}.
@@ -167,11 +156,11 @@ def network_rows(seed, available):
         sa = pd.read_pickle(summary_path("acemoglu2012_bea1992")).iloc[0]
         yield "Acemoglu et al. (2012)", hmgp(prim.to_numpy(float), (infl / infl.sum()).to_numpy(float), int(sa.M), int(sa.block_length), seed)
 
+
     if "Carvalho–Gabaix (2013)" in available:
-        hist, _ = cg.load_historical_panel(); hist, _ = cg.invert_measured_tfp(hist, cg.Calibration())
-        prim = hist.pivot(index="industry_code", columns="year", values="primitive_productivity_shock").sort_index()
-        infl = hist.groupby("industry_code")["fixed_influence_weight"].first().reindex(prim.index)
-        sc = pd.read_pickle(summary_path("carvalho_gabaix_bea_bls_historical")).iloc[0]
+        from applications.carvalho_gabaix.run_original import load_original_panel
+        prim, infl = load_original_panel()
+        sc = pd.read_pickle(summary_path("carvalho_gabaix_original_primitive")).iloc[0]
         yield "Carvalho–Gabaix (2013)", hmgp(prim.to_numpy(float), (infl / infl.sum()).to_numpy(float), int(sc.M), int(sc.block_length), seed)
 
     if "Atalay (2017)" in available:
@@ -182,13 +171,15 @@ def network_rows(seed, available):
         yield "Atalay (2017)", hmgp(y.to_numpy(float), (sizes / sizes.sum()).to_numpy(float), int(st.M), int(st.block_length), seed,
                                    eps=y.to_numpy(float).T, network_v=Vs, weight_scale=float(sizes.sum() ** 2))
 
-    if "Stella (2015)" in available:
-        ids = stella.load_firm_ids(CALIBRATION)
-        _, full_shocks, _, _, V = stella.load_dynamic_panel(CALIBRATION, ids)
+    for item, calibration, stem in STELLA_VARIANTS:
+        if item not in available:
+            continue
+        ids = stella.load_firm_ids(calibration)
+        _, full_shocks, _, _, V = stella.load_dynamic_panel(calibration, ids)
         shocks = full_shocks[2:]
         nsz = np.sqrt(np.maximum(np.diag(V), 0))
-        ss = pd.read_pickle(summary_path("stella_revtq_firm_network")).iloc[0]
-        yield "Stella (2015)", hmgp(shocks.T, nsz / nsz.sum(), int(ss.M), int(ss.block_length), seed, eps=shocks, network_v=V, weight_scale=float(nsz.sum() ** 2))
+        ss = pd.read_pickle(summary_path(stem)).iloc[0]
+        yield item, hmgp(shocks.T, nsz / nsz.sum(), int(ss.M), int(ss.block_length), seed, eps=shocks, network_v=V, weight_scale=float(nsz.sum() ** 2))
 
     if "Herskovic et al. (2020)" in available:
         h = herskovic.build_herskovic_inputs(); sh = pd.read_pickle(summary_path("herskovic_firm_network")).iloc[0]
@@ -208,51 +199,8 @@ def rows():
     yield from network_rows(seed, available)
 
 
-OFF = 0.13  # symmetric vertical offset of the MGP (below) and hMGP (above) rows around the naive marker
 
-
-def plot() -> None:
-    paper = pd.read_csv(CACHE / "applications_coefficients_expanded_data.csv").set_index("item")
-    h = pd.read_csv(CACHE / "hmgp_figure1_data.csv").set_index("item")
-
-    positions, headings, ymax = hierarchy_positions()
-
-    fig, ax = plt.subplots(figsize=(10, 12.5))
-    for section, items in HIERARCHY:
-        for item in items:
-            p = positions[item]; r = paper.loc[item]
-            if not np.isfinite(r.estimate): continue
-            lo, hi = 100*r.low, 100*r.high
-            if np.isfinite(lo) and np.isfinite(hi):
-                ax.hlines(p - OFF, 0, max(0, lo), color="#B9D9EE", lw=2.0, zorder=2)
-                ax.hlines(p - OFF, lo, hi, color="#1f77b4", lw=2.0, zorder=3)
-            ax.plot(100*r.estimate, p - OFF, "o", color="#1f77b4", ms=5.0, zorder=4)
-            if item in h.index:
-                q = h.loc[item]
-                if np.isfinite(q.h_lo) and np.isfinite(q.h_hi):
-                    hlo, hhi = 100*max(0, q.h_lo), 100*min(1, q.h_hi)
-                    ax.hlines(p + OFF, 0, hlo, color="#C7E9C0", lw=2.0, zorder=2)
-                    ax.hlines(p + OFF, hlo, hhi, color="#2ca02c", lw=2.0, zorder=3)
-                ax.plot(100*min(1, q.hmgp), p + OFF, "s", color="#2ca02c", ms=5.0, zorder=4)
-            if np.isfinite(r.homoskedastic):
-                ax.plot(min(100, 100*r.homoskedastic), p, "D", color="#d62728", ms=5.4, clip_on=False, zorder=5)
-    format_application_rows(ax, positions, headings, ymax)
-    format_share_axis(ax)
-    ax.legend(handles=[Line2D([0], [0], marker="D", color="#d62728", lw=0, markersize=5.4, label="Naive estimate"),
-                       Line2D([0], [0], marker="o", color="#1f77b4", lw=2, markersize=5.0, label="Heteroskedastic ceiling"),
-                       Line2D([0], [0], marker="s", color="#2ca02c", lw=2, markersize=5.0, label="Homoskedastic ceiling")],
-              loc="upper right", frameon=True, framealpha=.95, edgecolor="0.75", facecolor="white", borderpad=.55, fontsize=11.5)
-    fig.subplots_adjust(left=.215, right=.98, top=.988, bottom=.055)
-    fig.savefig(OUT / "figure1_hmgp.pdf", dpi=190, facecolor="white", bbox_inches="tight", pad_inches=.03)
-    plt.close(fig)
-    tab = h.join(paper[["estimate", "high", "homoskedastic"]]).reindex([i for _, items in HIERARCHY for i in items])
-    print(tab.assign(hmgp=lambda d: 100*d.hmgp, h_hi=lambda d: 100*d.h_hi, mgp=lambda d: 100*d.estimate, mgp_ucl=lambda d: 100*d.high, naive=lambda d: 100*d.homoskedastic)[["N", "T", "M", "hmgp", "h_hi", "mgp", "mgp_ucl", "naive", "eiggap", "window"]].round(1).to_string())
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--no-plot", action="store_true", help="Update the result CSV only.")
-    args = parser.parse_args()
+def main():
     result_path = CACHE / "hmgp_figure1_data.csv"
     out = []
     for item, r in rows():
@@ -263,7 +211,11 @@ if __name__ == "__main__":
         )
         print(f"[hmgp] {item:28s} N={r['N']:5d} T={r['T']:5d} M={r['M']:2d} block={r['block']:2d}  hMGP={100*r['hmgp']:6.2f}%  {interval}  eiggap={r['eiggap']:.2f} window={r['window']}", flush=True)
     columns = ("hmgp", "h_lo", "h_hi", "eiggap", "window", "N", "T", "M", "block", "hhi", "item")
-    pd.DataFrame(out, columns=columns).to_csv(result_path, index=False)
-    if not args.no_plot:
-        plot()
-        print(f"[hmgp] wrote {OUT / 'figure1_hmgp.pdf'}")
+    frame = pd.DataFrame(out, columns=columns)
+    frame.to_csv(result_path, index=False)
+    for eigenvectors, panels in frame["window"].value_counts().sort_index().items():
+        print(f"Spectral window includes {eigenvectors} eigenvector(s) in {panels} of {len(frame)} applications.")
+
+
+if __name__ == "__main__":
+    main()

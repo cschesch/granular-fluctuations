@@ -177,7 +177,7 @@ def network_gradient_family(
     delta = delta_rate(t)
     cap = float(mgp["value"]) * (1.0 + delta)
     print(
-        f"[network_gradient_bootstrap] B={b}, block_length={block_length}, M={m}, "
+        f"[network derivative bootstrap] B={b}, block_length={block_length}, M={m}, "
         f"min over near-optimal set delta_T={delta:.4f} (T={t}); "
         f"diagnostics: common rank r={regularity['common_rank']} (shared draws)",
         flush=True,
@@ -208,10 +208,10 @@ def network_gradient_family(
     d_blk = pass_draws(idx_blk)
 
     rt = np.sqrt(t)
-    grad_low = float(g_hat - np.quantile(d_iid, 0.95) / rt)
-    grad_high = float(g_hat - np.quantile(d_iid, 0.05) / rt)
-    block_grad_low = float(g_hat - np.quantile(d_blk, 0.95) / rt)
-    block_grad_high = float(g_hat - np.quantile(d_blk, 0.05) / rt)
+    grad_low = float(g_hat - np.quantile(d_iid, 0.95, method="weibull") / rt)
+    grad_high = float(g_hat - np.quantile(d_iid, 0.05, method="weibull") / rt)
+    block_grad_low = float(g_hat - np.quantile(d_blk, 0.95, method="weibull") / rt)
+    block_grad_high = float(g_hat - np.quantile(d_blk, 0.05, method="weibull") / rt)
     return {
         "gradient_bootstrap_p05": reported_dynamic_share(grad_low),
         "gradient_bootstrap_p95": reported_dynamic_share(grad_high),

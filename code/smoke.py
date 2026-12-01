@@ -34,7 +34,7 @@ def synthetic_run(report):
     assert 0 <= estimate["mgp_share"] <= 1
 
     design = mc.Design("synthetic_smoke", "Synthetic smoke", n=60, m=5, r=2, t=60, seed=1729)
-    config = mc.McConfig(reps=4, n_boot=9, n_subsample=4, seed=1729)
+    config = mc.McConfig(reps=4, n_subsample=4, seed=1729)
     simulation = mc.run_design(design, config)
     assert len(simulation["share"]) == config.reps
     assert np.isfinite(simulation["share"]).all()
@@ -52,7 +52,7 @@ def synthetic_run(report):
         "seconds": time.perf_counter() - started,
         "peak_memory_mb": peak / (1024**2 if sys.platform == "darwin" else 1024),
         "panel": {"N": n, "T": t, "M": m, "estimate": estimate["mgp_share"]},
-        "inference_mc": {"N": 60, "T": 60, "M": 5, "replications": 4, "bootstrap_draws": 9},
+        "inference_mc": {"N": 60, "T": 60, "M": 5, "replications": 4, "bootstrap_draws": config.n_boot},
         "giv_mc": {"N": 1000, "T": 100, "replications": 2, "methods": list(METHODS)},
     }, indent=2) + "\n")
 

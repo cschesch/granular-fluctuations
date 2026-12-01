@@ -10,7 +10,7 @@ code/.cache/run_outputs/.
 
 from __future__ import annotations
 
-from wrds_inputs import wrds_path, ANALYSIS_LAST_QUARTER
+from wrds_inputs import wrds_path, COMPUSTAT_LAST_QUARTER
 
 import argparse
 import time
@@ -242,109 +242,38 @@ def load_compustat_panel(args: argparse.Namespace) -> PanelData:
     return panel
 
 
-def grouped_sigma_default(m: int) -> tuple[np.ndarray, int]:
-    """Grouped covariance and T for the draft's default quarterly configuration.
-
-    Shared by the diagnostic scripts (compute_bias, check_regularity) so they
-    rebuild exactly the Table 1 quarterly column.
-    """
-    args = argparse.Namespace(
-        compustat_csv=wrds_path("compustat_quarterly_sales"),
-        last_date=ANALYSIS_LAST_QUARTER,
-        T=100,
-        coverage_threshold=0.8,
-    )
-    panel = load_compustat_panel(args)
-    if panel.weight_timing != "pre_shock_t_minus_1_v1":
-        raise ValueError(f"Unexpected Compustat weight timing: {panel.weight_timing!r}")
-    shares = panel.sizes.to_numpy(dtype=float)
-    shares = shares / shares.sum()
-    y = panel.wide.to_numpy(dtype=float)
-    y = y - y.mean()
-    x_grouped, *_ = build_lpt_grouped_data(y, shares, m)
-    return sample_cov(x_grouped), int(panel.wide.shape[1])
-
-
-def make_bucket_diagnostics(
+def bucket_plot_data(
     panel: PanelData,
     shares: np.ndarray,
     buckets: list[list[int]],
-    loads: np.ndarray,
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     assignment = np.empty(len(shares), dtype=int)
     for j, bucket in enumerate(buckets):
         assignment[bucket] = j
-
-    firm_diag = pd.DataFrame(
-        {
-            "gvkey": panel.wide.index,
-            "bucket": assignment,
-            "name": panel.names.to_numpy(),
-            "sic2": panel.sic2.to_numpy(),
-            "start_saleq": panel.sizes.to_numpy(dtype=float),
-            "size_share": shares,
-            "size_share_sq": shares**2,
-        }
+    firms = pd.DataFrame({
+        "bucket": assignment,
+        "name": panel.names.to_numpy(),
+        "size_share_sq": shares**2,
+    })
+    groups = firms.groupby("bucket", as_index=False).agg(
+        n_firms=("name", "size"),
+        total_sq_share=("size_share_sq", "sum"),
     )
-    bucket_diag = (
-        firm_diag.groupby("bucket")
-        .agg(
-            n_firms=("gvkey", "size"),
-            total_size_share=("size_share", "sum"),
-            total_sq_share=("size_share_sq", "sum"),
-            max_size_share=("size_share", "max"),
-        )
-        .reset_index()
-    )
-    bucket_diag["lpt_load"] = loads[bucket_diag["bucket"].to_numpy()]
-
-    sic2_mix = pd.crosstab(
-        firm_diag["bucket"],
-        firm_diag["sic2"],
-        values=firm_diag["size_share_sq"],
-        aggfunc="sum",
-    ).fillna(0.0)
-    sic2_mix = sic2_mix.div(sic2_mix.sum(axis=1), axis=0)
-    sic2_effective = 1.0 / (sic2_mix.pow(2).sum(axis=1))
-    bucket_diag["effective_sic2_by_sq_share"] = sic2_effective.to_numpy()
-
-    top_firms = firm_diag.sort_values("size_share", ascending=False).head(50)
-    return firm_diag, bucket_diag, top_firms
-
-
-def make_attrition_summary(panel: PanelData) -> pd.DataFrame:
-    last_sizes = panel.panel.loc[panel.last_date, "saleq"]
-    total_last_size = float(last_sizes.sum())
-    rows = []
-    for date, group in panel.panel.groupby(level="datadate"):
-        units = group.index.get_level_values("gvkey")
-        current_sales = float(group["saleq"].sum())
-        full_sales = float(panel.full_sales_by_date.get(date, np.nan))
-        last_share = float(last_sizes.reindex(units).sum() / total_last_size)
-        rows.append(
-            {
-                "datadate": str(date),
-                "n_firms": int(len(units)),
-                "current_sales_share_of_filtered_full": current_sales / full_sales if full_sales else np.nan,
-                "last_date_sales_share_of_survivors": last_share,
-            }
-        )
-    return pd.DataFrame(rows)
+    return firms, groups
 
 
 def main() -> None:
     default_csv = wrds_path("compustat_quarterly_sales")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compustat-csv", type=Path, default=default_csv)
-    parser.add_argument("--last-date", default=ANALYSIS_LAST_QUARTER)
+    parser.add_argument("--last-date", default=COMPUSTAT_LAST_QUARTER)
     parser.add_argument("--T", default="100", help="Trailing quarters, 'coverage', or 'all'.")
     parser.add_argument("--coverage-threshold", type=float, default=0.8)
     parser.add_argument("--M", type=int, default=10)
     parser.add_argument("--bootstrap-b", type=int, default=ANALYSIS_BOOTSTRAP_DRAWS)
     parser.add_argument("--block-bootstrap-b", type=int, default=ANALYSIS_BOOTSTRAP_DRAWS)
-    parser.add_argument("--subsample-n", type=int, default=300,
+    parser.add_argument("--subsample-n", type=int, default=ANALYSIS_BOOTSTRAP_DRAWS,
                         help="Number of subsamples for the subsampling CI.")
-    parser.add_argument("--gaussian-b", type=int, default=0)
     parser.add_argument("--progress-every", type=int, default=50)
     parser.add_argument("--seed", type=int, default=20260625)
     parser.add_argument("--solver", default="auto", help="auto, MOSEK, CLARABEL, or SCS")
@@ -377,7 +306,7 @@ def main() -> None:
     print(
         f"T={t_label}, M={args.M}, bootstrap_b={args.bootstrap_b}, "
         f"block_bootstrap_b={args.block_bootstrap_b}, "
-        f"gaussian_b={args.gaussian_b}, subsample_n={args.subsample_n}, "
+        f"subsample_n={args.subsample_n}, "
         f"profile={args.run_profile}, solver={solver}",
         flush=True,
     )
@@ -411,8 +340,7 @@ def main() -> None:
         flush=True,
     )
 
-    firm_diag, bucket_diag, top_firms = make_bucket_diagnostics(panel, shares, buckets, loads)
-    attrition = make_attrition_summary(panel)
+    firms_for_plot, buckets_for_plot = bucket_plot_data(panel, shares, buckets)
 
     bootstrap = resample_mgp(
         x_grouped,
@@ -431,15 +359,7 @@ def main() -> None:
         progress_every=args.progress_every,
         block_length=block_length,
     )
-    gaussian = resample_mgp(
-        x_grouped,
-        b=args.gaussian_b,
-        solver=solver,
-        rng=rng,
-        mode="gaussian_covariance",
-        progress_every=args.progress_every,
-    )
-    draws = pd.concat([bootstrap, block_bootstrap, gaussian], ignore_index=True)
+    draws = pd.concat([bootstrap, block_bootstrap], ignore_index=True)
 
     gradient_family: dict[str, object] = {}
     gradient_b = min(args.bootstrap_b, args.block_bootstrap_b)
@@ -504,11 +424,11 @@ def main() -> None:
             block_bootstrap["mgp_share"] if not block_bootstrap.empty else pd.Series(dtype=float),
             "moving_block_bootstrap",
         ),
-        **summarize_distribution(gaussian["mgp_share"] if not gaussian.empty else pd.Series(dtype=float), "gaussian_covariance"),
         "gradient_bootstrap_p05": gradient_family.get("gradient_low", np.nan),
         "gradient_bootstrap_p95": gradient_family.get("gradient_high", np.nan),
         "moving_block_gradient_bootstrap_p05": gradient_family.get("block_gradient_low", np.nan),
         "moving_block_gradient_bootstrap_p95": gradient_family.get("block_gradient_high", np.nan),
+        "moving_block_directional_bias": gradient_family.get("block_directional_bias", np.nan),
         "gradient_bootstrap_common_rank": gradient_family.get("directional_common_rank", np.nan),
         "gradient_bootstrap_regular": gradient_family.get("directional_regular", np.nan),
         **sub_ci,
@@ -521,13 +441,9 @@ def main() -> None:
     draws.to_pickle(RUN_OUTPUT_CACHE / f"{OUTPUT_PREFIX}_draws_resampling.pkl")
     if not subsamples.empty:
         subsamples.to_pickle(RUN_OUTPUT_CACHE / f"{OUTPUT_PREFIX}_draws_subsampling.pkl")
-    firm_diag.to_pickle(RUN_OUTPUT_CACHE / f"{OUTPUT_PREFIX}_diag_firms.pkl")
-    bucket_diag.to_pickle(RUN_OUTPUT_CACHE / f"{OUTPUT_PREFIX}_diag_buckets.pkl")
-    top_firms.to_pickle(RUN_OUTPUT_CACHE / f"{OUTPUT_PREFIX}_top_firms.pkl")
-    attrition.to_pickle(RUN_OUTPUT_CACHE / f"{OUTPUT_PREFIX}_attrition.pkl")
     plot_lpt_squared_bucket_sizes(
-        firm_diag,
-        bucket_diag,
+        firms_for_plot,
+        buckets_for_plot,
         out_dir / f"lpt_{OUTPUT_PREFIX}",
         ylabel="Bucket squared-size load",
         figsize_scale=(2 / 3, 0.9),

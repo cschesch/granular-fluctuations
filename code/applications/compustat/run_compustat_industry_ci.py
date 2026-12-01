@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""90% two-sided directional-bootstrap CIs and horizontal NAICS ceiling plot.
+"""90% two-sided derivative bootstrap CIs and horizontal NAICS ceiling plot.
 
-Uses cached grouped nominal-sales panels and fixed classification assignments.
+Uses grouped nominal-sales panels constructed at fixed classifications.
 The same time-block draws are used for each classification; firms are not
 resampled. N in plot labels counts pre-LPT units.
 """
@@ -13,6 +13,7 @@ import pandas as pd
 
 import gradient_bootstrap as gb
 from mgp_core import (OUTPUT_DIR, RUN_OUTPUT_CACHE, analysis_block_length,
+    ANALYSIS_BOOTSTRAP_DRAWS,
                       atomic_write_pickle, make_panel_rng)
 from applications.compustat.run_compustat_industry_dependence import PREFIX
 
@@ -50,7 +51,7 @@ def render(frame):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bootstrap-b", type=int, default=1000)
+    parser.add_argument("--bootstrap-b", type=int, default=ANALYSIS_BOOTSTRAP_DRAWS)
     parser.add_argument("--seed", type=int, default=20260625)
     parser.add_argument("--solver", default="CLARABEL")
     parser.add_argument("--from-cache", action="store_true")

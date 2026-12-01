@@ -57,8 +57,7 @@ LABOR_COMPONENTS = tuple(x[2] for x in NOMINAL_QUANTITY_PAIRS if x[2].startswith
 # dropping government sectors *and* "the imputed service flow from owner-occupied
 # housing".  The BEA--BLS KLEMS account does not separate market real estate from
 # owner-occupied housing, so dropping the whole "Real estate" industry is the closest
-# available match.  This leaves 60 market industries, and run_carvalho_gabaix_proxy.py
-# imports this same set so the two exercises cannot drift apart.
+# available match. This leaves 60 market industries for this volatility exhibit.
 NON_MARKET_INDUSTRIES = frozenset({"Federal", "State and local", "Real estate"})
 EXPECTED_UNDERLYING_SHA256 = "2adcff255671f4f2d62a05d272389f1d9186b797a0dea5451a9fca25d6366603"
 EXPECTED_TABLES_SHA256 = "5c83f99f2894116ac8e11541dfbc1f165d899a6b60588e53c44485886e129a67"

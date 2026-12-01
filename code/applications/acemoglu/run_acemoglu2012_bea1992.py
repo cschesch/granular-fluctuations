@@ -14,6 +14,7 @@ from scipy.sparse.csgraph import connected_components
 from gradient_bootstrap import bootstrap_family
 from mgp_core import (
     ANALYSIS_BOOTSTRAP_DRAWS,
+    OUTPUT_DIR,
     RUN_OUTPUT_CACHE,
     analysis_block_length,
     build_lpt_grouped_data,
@@ -180,7 +181,6 @@ def main():
         raise ValueError("A matched common unit contains a SIC with incomplete TFP.")
     within = shipments92 / shipments92.groupby(components).transform("sum")
     network_weights = within * components.map(group_influence)
-    links["used_component_influence"] = links.component.map(group_influence).where(links.in_balanced_panel)
     mass = network_weights.sum()
     print(
         f"{len(links)} concordance pairs, {links.io_code.nunique()} BEA nodes, "
@@ -201,12 +201,6 @@ def main():
         rows.append({"specification": name, **row})
     results = pd.DataFrame(rows)
     DERIVED.mkdir(parents=True, exist_ok=True)
-    nodes.to_csv(DERIVED / "bea1992_network_nodes.csv", index=False)
-    links.to_csv(DERIVED / "bea1992_sic_io_crosswalk.csv", index=False)
-    pd.DataFrame({"component": components, "within_component_share": within, "influence": network_weights}).to_csv(
-        DERIVED / "bea1992_sic_influence_allocation.csv"
-    )
-    results.to_csv(DERIVED / "bea1992_granularity_comparison.csv", index=False)
     sizes = network_weights.groupby(components).sum()
     common = shocks.mul(within, axis=0).groupby(components).sum()
     common = common.rename_axis(columns="year").stack().rename("primitive_productivity_shock").reset_index()
@@ -222,7 +216,13 @@ def main():
         moving_block_gradient_bootstrap_p05=primary.lcl05,
         moving_block_gradient_bootstrap_p95=primary.ucl95,
     )]).to_pickle(RUN_OUTPUT_CACHE / f"acemoglu2012_bea1992_M{args.M}_summary.pkl")
-    print(results.to_string(index=False))
+    # The manuscript footnote quotes the two SIC-level specifications.
+    lines = [f"Acemoglu et al. network comparisons ({args.M} groups)", "Ceiling and moving-block 95% upper limit"]
+    for row in results.itertuples(index=False):
+        lines.append(f"{row.specification} ({row.units} units): {row.ceiling:.6%}, UCL {row.ucl95:.6%}")
+    report = "\n".join(lines) + "\n"
+    (OUTPUT_DIR / "acemoglu_network_robustness.txt").write_text(report)
+    print(report, end="")
 
 
 if __name__ == "__main__":

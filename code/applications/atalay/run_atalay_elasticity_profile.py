@@ -12,7 +12,6 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 from matplotlib.ticker import PercentFormatter
 import numpy as np
 import pandas as pd
@@ -50,7 +49,7 @@ import plot_style as ps
 
 ps.use()
 
-CEILING_COLOR, FACTOR_COLOR, EXPLOSIVE_COLOR = "tab:blue", "tab:orange", "tab:red"
+CEILING_COLOR, FACTOR_COLOR = "tab:blue", "tab:orange"
 
 
 def load_grid(profile_dir: Path, sweep: str) -> pd.DataFrame:
@@ -133,10 +132,6 @@ def render_plot(profile: pd.DataFrame, m: int, stem: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 4.25))
     for ax, (sweep, spec) in zip(axes, SWEEPS.items()):
         d = profile[profile["sweep"].eq(sweep)].sort_values("value")
-        explosive = d.loc[d["filter_rho"] >= 1.0, "value"]
-        if not explosive.empty:
-            ax.axvspan(0.0, float(explosive.max()), color=EXPLOSIVE_COLOR, alpha=0.22,
-                       linewidth=0.0, zorder=1)
         ax.axvline(float(spec["benchmark"]), color="0.35", linewidth=1.1,
                    linestyle="--", zorder=2)
 
@@ -173,8 +168,6 @@ def render_plot(profile: pd.DataFrame, m: int, stem: Path) -> None:
                markerfacecolor="none", markeredgewidth=1.1, label="Recursion"),
         Line2D([], [], color="0.35", linestyle="none", marker="+", markersize=5.6,
                markeredgewidth=1.1, label="Kalman filter"),
-        Patch(facecolor=EXPLOSIVE_COLOR, alpha=0.22, edgecolor="none",
-              label="Unstable shock recovery"),
         Line2D([], [], color="0.35", linestyle="--", linewidth=1.1,
                label="Benchmark"),
     ]
@@ -182,6 +175,35 @@ def render_plot(profile: pd.DataFrame, m: int, stem: Path) -> None:
                    facecolor="white", edgecolor="0.45", framealpha=0.93)
     fig.tight_layout()
     ps.save(fig, stem)
+
+
+def write_profile_statistics(profile: pd.DataFrame, m: int, path: Path) -> None:
+    """Record the elasticities and recovery methods behind the quoted shares."""
+    material = profile[profile["sweep"].eq("eps_M")]
+    capital = profile[profile["sweep"].eq("eps_Q")]
+    # The deposited calibration uses 0.999 for unit substitution.
+    unit = material.loc[np.isclose(material["value"], 0.999)].iloc[0]
+    benchmark = material.loc[np.isclose(material["value"], SWEEPS["eps_M"]["benchmark"])].iloc[0]
+    maximum_material = material.loc[material["mgp_share_kf"].idxmax()]
+    maximum_capital = capital.loc[capital["mgp_share_kf"].idxmax()]
+    lines = [
+        f"Atalay (2017) elasticity profiles, {m} groups",
+        "",
+        "Material-input substitution",
+        f"Unit substitution (Kalman): one-factor share {unit['atalay_one_factor_share_kf']:.1%}, "
+        f"ceiling {unit['mgp_share_kf']:.1%}.",
+        f"Benchmark elasticity {benchmark['value']:g} (recursion): "
+        f"one-factor share {benchmark['atalay_one_factor_share']:.1%}, "
+        f"ceiling {benchmark['mgp_share']:.1%}.",
+        f"Benchmark elasticity {benchmark['value']:g} (Kalman): ceiling {benchmark['mgp_share_kf']:.1%}.",
+        f"Maximum ceiling {maximum_material['mgp_share_kf']:.1%} "
+        f"at elasticity {maximum_material['value']:g} (Kalman).",
+        "",
+        "Substitution between intermediate inputs and the capital–labor bundle",
+        f"Maximum ceiling {maximum_capital['mgp_share_kf']:.1%} "
+        f"at elasticity {maximum_capital['value']:g} (Kalman).",
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:
@@ -205,6 +227,7 @@ def main() -> None:
 
     args.figure_stem.parent.mkdir(parents=True, exist_ok=True)
     render_plot(profile, args.M, args.figure_stem)
+    write_profile_statistics(profile, args.M, args.figure_stem.with_suffix(".txt"))
     print(f"Atalay profile: {len(profile)} grid points, M={args.M}; wrote {args.figure_stem.with_suffix('.pdf')}", flush=True)
 
 

@@ -56,11 +56,12 @@ def public_run(report, report_path):
     from applications.fdic.panel import load_banks
     from applications.french.panel import load_country_equity_returns
     from applications.common import estimate
-    from mgp_core import RUN_OUTPUT_CACHE
+    from mgp_core import ANALYSIS_BOOTSTRAP_DRAWS, RUN_OUTPUT_CACHE
 
     if MOSEK_AVAILABLE:
         raise RuntimeError("Public verification must run without MOSEK")
     report["mosek_import_blocked"] = True
+    report["bootstrap_draws"] = ANALYSIS_BOOTSTRAP_DRAWS
     report["software_versions"] = {name: importlib.metadata.version(name) for name in
         ("numpy", "pandas", "scipy", "cvxpy", "clarabel", "numba", "statsmodels")}
     started = time.perf_counter()
@@ -70,7 +71,7 @@ def public_run(report, report_path):
     for load in (load_countries, load_banks, load_country_equity_returns):
         started = time.perf_counter()
         app = load()
-        rows.append(estimate(app, solver="CLARABEL", bootstrap_b=12, seed=20260907))
+        rows.append(estimate(app, solver="CLARABEL", bootstrap_b=ANALYSIS_BOOTSTRAP_DRAWS, seed=20260907))
         timings[app.entity] = time.perf_counter() - started
     report["application_seconds"] = timings
     pd.DataFrame(rows).to_pickle(RUN_OUTPUT_CACHE / "additional_applications_summary.pkl")
@@ -88,8 +89,8 @@ def main():
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     started = time.perf_counter()
-    report = {"purpose": "public-data point estimates; reduced bootstrap, not paper inference",
-              "status": "failed", "solver": "CLARABEL", "bootstrap_draws": 12,
+    report = {"purpose": "public-data checks of point estimates and sample dimensions",
+              "status": "failed", "solver": "CLARABEL",
               "seed": 20260907, "python": platform.python_version(), "platform": platform.platform()}
     try:
         if args.worker:

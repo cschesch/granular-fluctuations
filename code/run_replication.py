@@ -15,6 +15,7 @@ import sys
 from tempfile import NamedTemporaryFile
 import time
 
+from applications.report_aggregate_comparisons import PUBLIC_INPUTS as AGGREGATE_INPUTS
 from project_paths import CODE_DIR, DERIVED_CACHE, ROOT, find_program
 from wrds_inputs import wrds_path, verify_inputs
 from applications.stella.paths import (
@@ -26,6 +27,7 @@ from applications.stella.paths import (
 
 OUT = ROOT / "output"
 CACHE = CODE_DIR / ".cache/run_outputs"
+UNAVAILABLE_RECORD = "Unavailable: this analysis did not finish. See run_report.json.\n"
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Analysis:
     missing: tuple[tuple[str, ...], ...] = ()
     prepared: tuple[Path, ...] = ()
     optional_inputs: tuple[Path, ...] = ()
+    records: tuple[str, ...] = ()
 
 
 def run(command: tuple[str, ...], log: Path) -> dict:
@@ -87,7 +90,6 @@ def analysis_sections():
     STELLA_PUBLIC = STELLA_DATA / "public_inputs"
     ALIASES = DATA / "compustat/welburn_customer_aliases.csv"
     GDPDEF = DATA / "fred/GDPDEF.csv"
-    GDPC1 = DATA / "fred/GDPC1.csv"
     ANNUAL = wrds_path("compustat_annual")
     QUARTERLY = wrds_path("compustat_quarterly_sales")
     CUSTOMERS = wrds_path("compustat_customers")
@@ -130,7 +132,7 @@ def analysis_sections():
                  (QUARTERLY,), ("lpt_compustat_qtr.pdf",), ("compustat_qtr_summary.pkl",)),
         Analysis("Core applications", (("run_multi_source", "--available-only"),), optional_inputs=(
             ANNUAL, QUARTERLY, wrds_path("crsp_daily_stocks_ciz"), wrds_path("crsp_security_history_ciz"),
-        )),
+        ), records=("forbes_aggregate_comparison.txt",)),
         Analysis("Mutual funds", (("applications.mutual_funds.run_mutual_fund_applications",),), tuple(
             wrds_path(f"mutual_fund_{name}") for name in (
                 "monthly_assets", "monthly_returns", "daily_returns", "headers", "portfolio_map",
@@ -158,11 +160,12 @@ def analysis_sections():
             missing=(("applications.foerster.run_foerster_matched_comparison", "--blank"),)),
         Analysis("Acemoglu", (("applications.acemoglu.run_acemoglu2012_bea1992",),), tuple(DATA / "acemoglu2012" / path for path in (
             "CC_allyears_new.mat", "NBER_Manuf_TFP_source_data.mat", "bea1992/ndn0184.zip",
-        )), summaries=("acemoglu2012*_summary.pkl",)),
-        Analysis("Carvalho–Gabaix", (("applications.carvalho_gabaix.run_carvalho_gabaix_proxy",),), tuple(BEA / path for path in (
-            "KLEMS-Research-Tables-Underlying-Data_0.xlsx",
-            "KLEMS-Research-Tables-BEA-BLS-Integrated-Industry-Level-Production-Account-1947-2016_0.xlsx",
-        )), summaries=("carvalho_gabaix*_summary.pkl",)),
+        )), summaries=("acemoglu2012*_summary.pkl",), records=("acemoglu_network_robustness.txt",)),
+        Analysis("Carvalho–Gabaix", (("applications.carvalho_gabaix.run_original",),),
+                 (DATA / "carvalho_gabaix2013/source.zip",), summaries=tuple(
+                     f"carvalho_gabaix_original_{basis}_M10_summary.pkl"
+                     for basis in ("primitive", "annual_recovery", "measured_tfp")
+                 ), records=("carvalho_gabaix_levels.txt",)),
         Analysis("Atalay preprocessing", (("applications.atalay.prepare", "--section", "benchmark", "--available-only"),),
                  (DATA / "atalay2017/replication_elasticities.zip",)),
         Analysis("Atalay", (("applications.atalay.run_atalay_epsilon",),), (
@@ -238,26 +241,26 @@ def analysis_sections():
             ("compute_applications_coefficients",),
             ("plot_expanded_applications",),
             ("build_applications_vertical",),
-            ("run_homoskedastic_mgp", "--no-plot"),
+            ("run_homoskedastic_mgp",),
             ("build_homoskedastic_applications_table",),
-            ("check_factor_rank_figure1", "--refresh-panels", "--max-dimension", "10", "--available-only"),
+            ("run_factor_count_tests",),
             ("plot_factor_count_overview",),
             ("plot_m_sweep", "--available-only"),
-        )),
+        ), records=("factor_count_text_results.txt",)),
+        Analysis("Aggregate-growth comparisons", (("applications.report_aggregate_comparisons",),),
+                 AGGREGATE_INPUTS, records=("aggregate_growth_comparisons.txt",)),
     )
     VARIATIONS = (
+        Analysis("Carvalho–Gabaix Great Moderation", (("applications.carvalho_gabaix.run_moderation",),),
+                 (DATA / "carvalho_gabaix2013/source.zip",),
+                 summaries=("carvalho_gabaix_moderation_primitive_summary.pkl",),
+                 records=("carvalho_gabaix_moderation.txt",)),
         Analysis("Atalay filter grids", (("applications.atalay.prepare", "--available-only"),),
                  (DATA / "atalay2017/replication_elasticities.zip",)),
-        Analysis("Firm granularity and GDP volatility", (("applications.volatility.run_great_diversification",),),
-                 (ANNUAL, GDPDEF, GDPC1), ("firm_granular_volatility.pdf",)),
-        Analysis("Sector granularity and GDP volatility", (("applications.volatility.run_bea_granular_ceiling",),),
-                 (BEA / "KLEMS-Research-Tables-Underlying-Data_0.xlsx",
-                  BEA / "KLEMS-Research-Tables-BEA-BLS-Integrated-Industry-Level-Production-Account-1947-2016_0.xlsx",
-                  GDPC1),
-                 ("bea_granular_ceiling_figure1.pdf",)),
         Analysis("Atalay elasticity profile", (("applications.atalay.run_atalay_elasticity_profile",),),
                  (DATA / "atalay2017/replication_elasticities.zip",
-                  *(ATALAY / "elasticity_profile" / sweep / "grid_index.csv" for sweep in ("eps_M", "eps_Q"))), ("atalay_elasticity_profile.pdf",)),
+                  *(ATALAY / "elasticity_profile" / sweep / "grid_index.csv" for sweep in ("eps_M", "eps_Q"))), ("atalay_elasticity_profile.pdf",),
+                 records=("atalay_elasticity_profile.txt",)),
         Analysis("Atalay calibration comparison", (("applications.atalay.run_atalay_elasticity_surface",),),
                  (DATA / "atalay2017/replication_elasticities.zip",
                   *(ATALAY / "elasticity_surface" / f"atalay_surface_epsD_{value}.mat"
@@ -271,20 +274,23 @@ def analysis_sections():
             ("plot_inference_mc", "--simulation-only"),
             ("plot_inference_tightness",),
             ("run_grouped_giv_mc",),
-        )),
+        ), records=("inference_mc_text_results.txt", "grouped_giv_text_results.txt")),
     )
     EMPIRICAL = (
         Analysis("Grouping comparison", (("run_grouping_schemes", "--solver", "CLARABEL"),),
-                 (DATA / "simulation/grouping_mc_buckets.json",), ("table_grouping_schemes_mc_new_tabular.tex",)),
+                 (DATA / "simulation/grouping_mc_buckets.json",), ("table_grouping_schemes_mc_new_tabular.tex",),
+                 records=("grouping_text_results.txt",)),
         Analysis("Quarterly Compustat appendix", (
-            ("applications.compustat.plot_common_shock_diagnostics",),
             ("plot_inference_mc", "--compustat-only"),
             ("applications.compustat.run_compustat_industry_dependence",),
             ("applications.compustat.run_compustat_industry_ci",),
             ("applications.compustat.run_sales_covariance_budget_table",),
-        ), (QUARTERLY,), ("sales_factor_averaging.pdf", "mc_new_compustat_intervals.pdf",
+        ), (QUARTERLY,), ("mc_new_compustat_intervals.pdf",
             "compustat_industry_dependence_ci.pdf"),
-            missing=(("applications.compustat.run_sales_covariance_budget_table", "--blank"),)),
+            missing=(("applications.compustat.run_sales_covariance_budget_table", "--blank"),),
+            records=("compustat_inference_text_results.txt",)),
+        Analysis("Compustat sales robustness", (("applications.compustat.report_sales_robustness",),),
+                 (QUARTERLY,), records=("compustat_sales_robustness.txt",)),
     )
     SECTIONS = {"applications": APPLICATIONS, "variations": VARIATIONS,
                 "simulations": SIMULATIONS, "empirical": EMPIRICAL}
@@ -387,7 +393,8 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
         thread_settings={key: os.environ.get(key) for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")},
         numerical_checks="Not run; use make check-results separately.",
         analyses=[dict(section=section, name=a.name, status="not_run", reasons=[],
-                       inputs=[str(p) for p in (*a.inputs, *a.optional_inputs)], commands=[]) for section, a in analyses],
+                       inputs=[str(p) for p in (*a.inputs, *a.optional_inputs)],
+                       text_results=list(a.records), commands=[]) for section, a in analyses],
     )
     started = time.monotonic()
     exit_code = 0
@@ -400,6 +407,9 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
             print(f"[{section}] {analysis.name}", flush=True)
             for path in (*analysis.inputs, *analysis.optional_inputs):
                 print(f"[input] {path}", flush=True)
+            # A skipped or interrupted rerun should never advertise old numbers as current.
+            for name in analysis.records:
+                (OUT / name).write_text(UNAVAILABLE_RECORD)
             absent = missing_requirements(analysis)
             commands = analysis.commands
             if absent:
@@ -433,6 +443,13 @@ def execute(analyses, report_path, *, strict=False, input_mode="paper"):
                     exit_code = 2
                     break
             if record["status"] == "running":
+                missing_records = [
+                    name for name in analysis.records
+                    if not (OUT / name).is_file()
+                    or (OUT / name).read_text() in ("", UNAVAILABLE_RECORD)
+                ]
+                if missing_records:
+                    raise RuntimeError(f"Missing text results: {', '.join(missing_records)}")
                 record["status"] = "completed"
             write_report(report, report_path, history)
             if exit_code:

@@ -25,7 +25,7 @@ ROWS = [
     ('Wealth', 'forbes_full', 'forbes_billionaire_wealth'),
     ('Foerster et al. · industrial production', 'foerster_net', None),
     ('Acemoglu et al. · manufacturing TFP', 'acemoglu2012_bea1992', None),
-    ('Carvalho–Gabaix · GDP proxy', 'carvalho_gabaix_bea_bls_historical', None),
+    ('Carvalho–Gabaix · original sectors', 'carvalho_gabaix_original_primitive', None),
     ('Atalay · output', 'atalay_epsilon_network', None),
 ]
 
@@ -98,24 +98,19 @@ def cached_naive(prefix, summary):
 
 
 def primitive_naive(prefix, summary):
-    if prefix.startswith('acemoglu') or prefix.startswith('carvalho'):
-        if prefix.startswith('acemoglu'):
-            path = DERIVED_CACHE / 'acemoglu2012' / 'bea1992_common_shocks.csv'
-            unit = 'component'
-        else:
-            path = DERIVED_CACHE / 'carvalho_gabaix_proxy' / 'bea_bls_historical_primitive_shocks_long.csv'
-            unit = 'industry_code'
+    if prefix.startswith('carvalho_gabaix_original'):
+        from applications.carvalho_gabaix.run_original import load_original_panel, SOURCE
+        y, sizes = load_original_panel()
+        x, w, denominator = direct_moments(y, sizes)
+        assert np.isclose(denominator, summary.aggregate_variance)
+        return naive_moments(x, w**2, denominator), denominator, str(SOURCE.relative_to(ROOT))
+    if prefix.startswith('acemoglu'):
+        path = DERIVED_CACHE / 'acemoglu2012/bea1992_common_shocks.csv'
         d = pd.read_csv(path)
-        y = d.pivot(index=unit, columns='year', values='primitive_productivity_shock')
-        sizes = d.groupby(unit).fixed_influence_weight.first()
+        y = d.pivot(index='component', columns='year', values='primitive_productivity_shock')
+        sizes = d.groupby('component').fixed_influence_weight.first()
         x, w, denominator = direct_moments(y, sizes)
         exposure_squared = w**2
-        if prefix.startswith('carvalho'):
-            # The saved summary expresses variance in GDP units, not normalized weights.
-            assert np.isclose(sizes.sum(), summary.initial_domar_weight_sum)
-            scale = float(summary.gdp_multiplier_mu * sizes.sum())**2
-            exposure_squared *= scale
-            denominator *= scale
     elif prefix.startswith('atalay'):
         path = DERIVED_CACHE / 'atalay2017/atalay_benchmark_productivity_shocks.csv'
         d = pd.read_csv(path)

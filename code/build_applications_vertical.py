@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from compute_applications_coefficients import CACHE, core_estimates, summary_path, summary_rows
-from applications.figure_layout import APPROXIMATE_REPLICATIONS
+from applications.figure_layout import APPROXIMATE_REPLICATIONS, application_label
 from mgp_core import OUTPUT_DIR as OUT
 
 SECTIONS = [
@@ -22,24 +22,24 @@ SECTIONS = [
         "Bank lending", "Corporate bond issuance", "Mutual-fund flows",
         "Foreign Treasury holdings",
     ]),
+    ("Prices and labor", ["Consumer prices", "Sector employment"]),
     ("Trade", [
         "Exports by product", "Imports by product", "Exports by destination",
         "Imports by origin",
     ]),
-    ("Prices and labor", ["Consumer prices", "Sector employment"]),
     ("Innovation", ["Patents by firm", "Patent value by firm", "Patent count by field",
                     "Patent value by field", "Novel-drug approvals"]),
-    ("Geography", ["Metro GDP", "County GDP", "State GDP"]),
+    ("Geography", ["State GDP", "County GDP", "Metro GDP"]),
     ("Elections", ["Democratic votes by state", "Democratic votes by county"]),
     ("Energy and climate", [
-        "Plant generation", "Plant CO2 emissions", "Oil production",
-        "CO2 emissions by country",
+        "Plant generation", "Plant CO2 emissions", "CO2 emissions by country",
+        "Oil production",
     ]),
-    ("World economy", ["World GDP", "Country market cap", "Public debt", "Private debt"]),
-    ("Sector networks", ["No I/O network or lags", "Foerster et al. (2011)",
-                         "Acemoglu et al. (2012)", "Carvalho--Gabaix (2013)", "Atalay (2017)"]),
-    ("Firm networks", ["Stella (2015)", "Herskovic et al. (2020)",
-                       "Welburn et al. (2020)"]),
+    ("World economy", ["World GDP", "Public debt", "Private debt", "Country market cap"]),
+    ("Sector networks", ["No I/O network or lags", "Carvalho--Gabaix (2013)",
+                         "Acemoglu et al. (2012)", "Foerster et al. (2011)", "Atalay (2017)"]),
+    ("Firm networks", ["Stella (2015): Sparse", "Stella (2015): Dense", "Welburn et al. (2020)",
+                       "Herskovic et al. (2020)"]),
 ]
 
 CORE_SPECS = {
@@ -134,7 +134,8 @@ OUTCOME_DISPLAY = {
     "Acemoglu et al. (2012)": "Primitive shocks",
     "Carvalho--Gabaix (2013)": "Primitive shocks",
     "Atalay (2017)": "Primitive shocks",
-    "Stella (2015)": "Output shocks",
+    "Stella (2015): Sparse": "Output shocks",
+    "Stella (2015): Dense": "Output shocks",
     "Welburn et al. (2020)": "Output shocks",
     "Herskovic et al. (2020)": "Demand shocks",
 }
@@ -153,8 +154,8 @@ def short_frequency(value: object) -> str:
 def short_sample(value: object) -> str:
     """Reduce a sample description to its leading date range.
 
-    Sources describe their window as e.g. "2000Q4-2025Q4 levels; four-quarter
-    growth 2001Q4-2025Q4" or "1926-2024 issue years"; the table wants the range.
+    Sources describe their window as e.g. "1999Q4-2024Q4 levels; quarter-on-quarter
+    growth 2000Q1-2024Q4" or "1926-2024 issue years"; the table wants the range.
     """
     text = str(value).replace("–", "--").split(";")[0].strip()
     return re.sub(r"\s+(?:levels|(?:\w+\s+)?(?:years|dates))$", "", text)
@@ -277,9 +278,10 @@ NETWORK_SPECS = {
     "No I/O network or lags": ("bea_bls_sector_tfp_no_network", "Sectors", "BEA--BLS"),
     "Foerster et al. (2011)": ("foerster_net", "Sectors", "Foerster et al."),
     "Acemoglu et al. (2012)": ("acemoglu2012_bea1992", "Sectors", "Acemoglu et al."),
-    "Carvalho--Gabaix (2013)": ("carvalho_gabaix_bea_bls_historical", "Sectors", r"Carvalho \& Gabaix"),
+    "Carvalho--Gabaix (2013)": ("carvalho_gabaix_original_primitive", "Sectors", r"Carvalho \& Gabaix"),
     "Atalay (2017)": ("atalay_epsilon_network", "Sectors", "Atalay"),
-    "Stella (2015)": ("stella_revtq_firm_network", "Firms", "Stella"),
+    "Stella (2015): Sparse": ("stella_revtq_firm_network", "Firms", "Stella (2015): Sparse"),
+    "Stella (2015): Dense": ("stella_revtq_dense_firm_network", "Firms", "Stella (2015): Dense"),
     "Welburn et al. (2020)": ("welburn_firm_network_M10", "Firms", "Welburn et al."),
     "Herskovic et al. (2020)": ("herskovic_firm_network", "Firms", "Herskovic et al."),
 }
@@ -290,7 +292,8 @@ def network_rows() -> dict[str, dict[str, object]]:
     out = {}
     for application, (stem, unit, source) in NETWORK_SPECS.items():
         plot_name = application.replace("--", "–")
-        display_source = source + ("*" if plot_name in APPROXIMATE_REPLICATIONS else "")
+        display_source = (application_label(plot_name) if plot_name.startswith("Stella (2015):")
+                          else source + ("*" if plot_name in APPROXIMATE_REPLICATIONS else ""))
         fields = out[application] = dict(unit=unit, source=display_source)
         path = summary_path(stem)
         if path is None:

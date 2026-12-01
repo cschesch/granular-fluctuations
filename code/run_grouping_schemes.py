@@ -39,7 +39,7 @@ from mgp_core import (
 )
 from applications.compustat import run_compustat_quarterly as rq
 from project_paths import ROOT
-from wrds_inputs import ANALYSIS_LAST_QUARTER, wrds_path
+from wrds_inputs import COMPUSTAT_LAST_QUARTER, wrds_path
 
 M = 10
 # Allow for the integer solver's rounding when checking load balance.
@@ -57,7 +57,7 @@ SCHEMES = [
 def load_sales_panel() -> rq.PanelData:
     """Load the headline quarterly sales panel."""
     args = argparse.Namespace(
-        T=100, M=M, coverage_threshold=0.8, last_date=ANALYSIS_LAST_QUARTER,
+        T=100, M=M, coverage_threshold=0.8, last_date=COMPUSTAT_LAST_QUARTER,
         compustat_csv=wrds_path("compustat_quarterly_sales"),
         use_panel_cache=True, refresh_panel_cache=False,
     )
@@ -251,6 +251,11 @@ def main() -> None:
     rows["gbar_mc"] = average_mc_draws(simulated, sizes_mc, m)
     rows.loc["h2_optimal", list(f"mc_{key}" for key in mc_info)] = list(mc_info.values())
     rows["cv_compustat"] = rows["gbar_compustat"] = rows["h2_compustat"] = np.nan
+    prose = [
+        f"Grouping comparison (M={m})",
+        "Relative gap between the LPT objective and the certified lower bound",
+        f"Monte Carlo: {rows.loc['lpt', 'h2_mc'] / mc_info['lower_bound'] - 1:.4e}",
+    ]
     if wrds_path("compustat_quarterly_sales").is_file():
         panel = load_sales_panel()
         sizes = panel.sizes.to_numpy(float)
@@ -276,14 +281,32 @@ def main() -> None:
         canonical = pd.read_pickle(RUN_OUTPUT_CACHE / "compustat_qtr_summary.pkl").iloc[0]
         if not np.isclose(rows.loc["lpt", "gbar_compustat"], canonical["mgp_share"], rtol=1e-8, atol=1e-10):
             raise RuntimeError("Grouping table does not match the headline quarterly Compustat ceiling")
+        # With homogeneous factor loadings, the grouped instrument loses 1/N_eff
+        # from the Herfindahl index, compared with 1/N for the full-panel instrument.
+        lpt_buckets, lpt_loads = actual["lpt"]
+        bucket_sales = np.array([shares[bucket].sum() for bucket in lpt_buckets])
+        effective_count = float(np.sum(bucket_sales**2 / lpt_loads))
+        hhi = float(shares @ shares)
+        inflation = np.sqrt((hhi - 1 / shares.size) / (hhi - 1 / effective_count)) - 1
+        prose.extend([
+            f"Quarterly Compustat: {rows.loc['lpt', 'h2_compustat'] / actual_info['lower_bound'] - 1:.4e}",
+            "",
+            "Grouped GIV with homogeneous loadings (quarterly Compustat sales)",
+            f"Firm count: {shares.size:,}",
+            f"Effective firm count, N_eff: {effective_count:.4f}",
+            f"Oracle standard-error inflation: {inflation:.4%}",
+        ])
     else:
         print("[skip] Grouping comparison: quarterly Compustat sales snapshot absent", flush=True)
+        prose.append("Quarterly Compustat: sales snapshot unavailable.")
 
     csv_path = RUN_OUTPUT_CACHE / f"{args.stem}.csv"
     out_path = OUTPUT_DIR / f"table_{args.stem}_tabular.tex"
     table = rows.reset_index()
     table.to_csv(csv_path, index=False)
     write_table(table, out_path)
+    if args.stem == "grouping_schemes_mc_new":
+        (OUTPUT_DIR / "grouping_text_results.txt").write_text("\n".join(prose) + "\n")
     print(f"[grouping] wrote {out_path} and {csv_path}", flush=True)
 
 

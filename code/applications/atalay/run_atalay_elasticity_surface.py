@@ -104,7 +104,6 @@ def render(table: pd.DataFrame, stem: Path) -> Path:
     fig.get_layout_engine().set(hspace=.09)
     for row, d in enumerate(slabs):
         block = table[table.eps_D == d]
-        label = "0.67" if np.isclose(d, 2 / 3) else ("1.00" if d == UNITY else "1.33")
         for col, field in enumerate(("one_factor", "mgp_share_kf")):
             ax = axes[row, col]
             grid = block.pivot(index="eps_Q", columns="eps_M", values=field)
@@ -118,8 +117,9 @@ def render(table: pd.DataFrame, stem: Path) -> Path:
             if np.isclose(d, UNITY):
                 ax.plot(.1, 1, marker="*", linestyle="none", markersize=8,
                         color="white", markeredgecolor=ps.INK, markeredgewidth=.8, zorder=6)
-            ax.set_title("Elasticity between final consumption goods " + rf"$\varepsilon_D={label}$",
-                         fontsize=11, pad=9)
+            # Reserve one subtitle line above each panel; the shared row title
+            # is placed centrally after constrained layout resolves.
+            ax.set_title(" ", fontsize=11, pad=9)
             ax.grid(False)
             ax.set_xlim(0, block.eps_M.max())
             ax.set_ylim(0, block.eps_Q.max())
@@ -139,6 +139,13 @@ def render(table: pd.DataFrame, stem: Path) -> Path:
     # Resolve constrained layout at the preview's raster resolution before PDF export.
     with BytesIO() as raster:
         fig.savefig(raster, format="png", dpi=140, facecolor="white")
+    fig.set_layout_engine("none")
+    for row, d in enumerate(slabs):
+        label = "0.67" if np.isclose(d, 2 / 3) else ("1.00" if d == UNITY else "1.33")
+        left, right = (ax.get_position() for ax in axes[row])
+        fig.text((left.x0 + right.x1) / 2, left.y1 + 9 / 72 / fig.get_figheight(),
+                 "Elasticity between final consumption goods " + rf"$\varepsilon_D={label}$",
+                 ha="center", va="baseline", fontsize=11)
     fig.savefig(output, facecolor="white")
     plt.close(fig)
     return output

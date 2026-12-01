@@ -5,7 +5,7 @@ Uses the unchanged baseline panel, weights, and LPT partition. The SDP is
 expressed in standardized bucket averages, an exact rescaling of eq:l1_grouped_mgp.
 Does not read previous estimates, run inference, or edit the manuscript.
 """
-from wrds_inputs import wrds_path, ANALYSIS_LAST_QUARTER
+from wrds_inputs import wrds_path, COMPUSTAT_LAST_QUARTER
 import argparse
 import json
 import numpy as np
@@ -65,7 +65,7 @@ def main():
         return
     panel = quarterly.load_compustat_panel(argparse.Namespace(
         compustat_csv=wrds_path("compustat_quarterly_sales"),
-        last_date=ANALYSIS_LAST_QUARTER, T=100, coverage_threshold=.8))
+        last_date=COMPUSTAT_LAST_QUARTER, T=100, coverage_threshold=.8))
     shares = panel.sizes.to_numpy(float).copy(); shares /= shares.sum()
     y = panel.wide.to_numpy(float)
     x, buckets, _, g = build_lpt_grouped_data(y, shares, 10)
@@ -94,6 +94,7 @@ def main():
                         RUN_OUTPUT_CACHE/f'{stem}_summary.pkl')
     (RUN_OUTPUT_CACHE/f'{stem}_audit.json').write_text(json.dumps(metadata, indent=2)+'\n')
     write_table(frame)
+    print(f"Median observed firm growth variance: {vmed:.9f}")
     print(frame[['tau_over_median_variance', 'ceiling']].to_string(index=False))
 
 

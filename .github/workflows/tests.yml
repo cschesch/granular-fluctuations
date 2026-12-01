@@ -44,7 +44,7 @@ jobs:
         run: python code/verify_release.py --exact
       - name: Install dependencies
         run: python -m pip install -r code/requirements.txt
-      - name: Rebuild public point estimates with reduced bootstrap settings
+      - name: Rebuild public point estimates with 999 bootstrap draws
         run: python code/check_public_results.py --report public-report.json
       - uses: actions/upload-artifact@v4
         if: always()

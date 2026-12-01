@@ -141,6 +141,29 @@ def short_cell_draws(path):
     return pd.DataFrame(rows), rng
 
 
+def write_text_results(summary):
+    """Keep empirical coverage and rank selection in a readable record."""
+    columns = [
+        "T", "method", "rank_rule", "mean_selected_rank", "factor_selected",
+        "psi_coverage", "phi_coverage", "unavailable_reason",
+    ]
+    report = summary[columns].rename(columns={
+        "factor_selected": "Selects an extra factor",
+        "psi_coverage": "Price-impact coverage",
+        "phi_coverage": "Spillover coverage",
+    })
+    lines = [
+        "First-stage granularity threshold for a target F-statistic of 10",
+        *(f"T={t:,}: {10 / (t - 2 + 10):.4%}" for t in (50, 100, 500, 1000)),
+        "",
+        "Grouped GIV Monte Carlo",
+        f"N={mc.N:,}, M={mc.M}, replications per sample size={mc.REPS:,}",
+        "Selection frequency and coverage are proportions.",
+        report.to_string(index=False, float_format=lambda x: f"{x:.3f}", na_rep="—"),
+    ]
+    (OUTPUT_DIR / "grouped_giv_text_results.txt").write_text("\n".join(lines) + "\n")
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check-only',action='store_true')
@@ -192,6 +215,7 @@ def main():
     atomic_write_pickle(all_draws,RUN_OUTPUT_CACHE/'grouped_giv_mc_draws.pkl')
     atomic_write_pickle(summary,RUN_OUTPUT_CACHE/'grouped_giv_mc_summary.pkl')
     mc.write_combined_table(summary,OUTPUT_DIR/'table_grouped_giv_mc_combined_tabular.tex')
+    write_text_results(summary)
     print(summary[['N','T','method','psi_bias','psi_sd','psi_coverage','phi_bias','phi_sd','phi_coverage']].to_string(index=False),flush=True)
 
 if __name__=='__main__':main()

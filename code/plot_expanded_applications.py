@@ -24,9 +24,9 @@ def main():
         "Forbes Billionaires": "forbes_full",
         "Price by item": "cpi1967",
         "Employment by sector": "bls_ces",
-        "Carvalho–Gabaix (2013)": "carvalho_gabaix_bea_bls_historical",
         "Acemoglu et al. (2012)": "acemoglu2012_bea1992",
         "Foerster et al. (2011)": "foerster_net",
+        "Carvalho–Gabaix (2013)": "carvalho_gabaix_original_primitive",
         "Atalay (2017)": "atalay_epsilon_network",
     }
     records = {}
@@ -41,7 +41,8 @@ def main():
     network_summaries = {
         "No I/O network or lags": "bea_bls_sector_tfp_no_network",
         "Welburn et al. (2020)": "welburn_firm_network_M10",
-        "Stella (2015)": "stella_revtq_firm_network",
+        "Stella (2015): Sparse": "stella_revtq_firm_network",
+        "Stella (2015): Dense": "stella_revtq_dense_firm_network",
         "Herskovic et al. (2020)": "herskovic_firm_network",
     }
     for label, stem in network_summaries.items():

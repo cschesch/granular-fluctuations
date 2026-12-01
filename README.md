@@ -5,7 +5,7 @@ Fluctuations?”**, including empirical applications, simulations, figures and t
 
 - `code/`: estimation, data preparation, simulations and tests.
 - `data/`: bundled public inputs and instructions for additional data.
-- `output/`: generated figures, tables and run reports.
+- `output/`: generated figures, tables, text records and run reports.
 
 Some applications require separately obtained WRDS extracts or Forbes snapshots.
 See [Data](data/README.md).
@@ -34,7 +34,11 @@ in tables and labelled placeholder figures. **Check `output/run_report.json`: a
 run with skipped analyses is a partial replication.** To fail when a requested
 analysis is unavailable, use `make -C code PYTHON=python strict`.
 
-List commands without running them, or try a short synthetic check:
+The results quoted in the paper's prose are recorded in named text files
+under `output/`. The [output map](code/EXHIBITS.md) lists the producer for each
+figure, table and text record.
+
+List commands or run a short synthetic check.
 
 ```sh
 python code/run_replication.py --plan

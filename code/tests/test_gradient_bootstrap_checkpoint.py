@@ -24,7 +24,7 @@ class GradientCheckpointTests(unittest.TestCase):
     def test_failed_derivative_never_reaches_quantiles(self):
         with patch.object(gb, "near_optimal_derivative", return_value=(np.array([123.]), np.array([False]))), \
                 patch.object(gb, "_ci") as interval:
-            with self.assertRaisesRegex(RuntimeError, "Gradient-bootstrap derivative"):
+            with self.assertRaisesRegex(RuntimeError, "Derivative bootstrap direction"):
                 self.run_bootstrap()
             interval.assert_not_called()
 

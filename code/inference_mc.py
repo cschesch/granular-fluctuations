@@ -25,11 +25,14 @@ import numpy as np
 # mgp_core first: it points MOSEKLM_LICENSE_FILE at code/mosek.lic before any
 # cvxpy/mosek import, and sets the matplotlib/XDG cache locations.
 from mgp_core import (
+    ANALYSIS_BOOTSTRAP_DRAWS,
     CACHE_DIR,
     Z95,
     atomic_write_pickle,
+    default_subsample_length,
     ledermann_bound,
     lpt_buckets,
+    subsample_starts,
 )
 from near_optimal import delta_rate, near_optimal_derivative, require_solved
 from mosek_face import licensed_mosek
@@ -82,7 +85,7 @@ class Design:
     @property
     def subsample_length(self) -> int:
         """Politis--Romano l_T = floor(T^(2/3)), as in ``mgp_core.default_subsample_length``."""
-        return int(min(self.t - 1, max(3, np.floor(self.t ** (2.0 / 3.0)))))
+        return default_subsample_length(self.t, self.m)
 
 
 # --------------------------------------------------------------------------- #
@@ -471,16 +474,8 @@ METHODS = (
 
 @dataclass(frozen=True)
 class ResampleConfig:
-    n_boot: int = 299
-    n_subsample: int = 300     # cap on the number of overlapping contiguous subsamples
-
-
-def subsample_starts(t: int, ell: int, n_max: int) -> np.ndarray:
-    """Overlapping contiguous subsample starts, thinned evenly when there are many."""
-    starts = np.arange(t - ell + 1)
-    if starts.size > n_max:
-        starts = np.unique(np.linspace(0, starts.size - 1, n_max).round().astype(int))
-    return starts
+    n_boot: int = ANALYSIS_BOOTSTRAP_DRAWS
+    n_subsample: int = ANALYSIS_BOOTSTRAP_DRAWS     # cap on the number of overlapping contiguous subsamples
 
 
 def _gather(x: np.ndarray, idx: np.ndarray) -> np.ndarray:
@@ -639,21 +634,6 @@ def _directional_shares(
     return stat, int((~solved).sum())
 
 
-def _resample_covariances(x: np.ndarray, cov_fn, b: int, chunk: int) -> np.ndarray:
-    """(R,B,M,M) covariances of B resamples of each panel, in chunks of replications.
-
-    ``cov_fn(rows, c)`` returns the (c,B,M,M) covariances for one chunk. Chunking bounds
-    the intermediate the scheme needs -- a count matrix, or a set of prefix sums.
-    """
-    reps, t, m = x.shape
-    out = np.empty((reps, b, m, m))
-    for lo in range(0, reps, chunk):
-        rows = slice(lo, min(lo + chunk, reps))
-        c = len(range(*rows.indices(reps)))
-        out[rows] = cov_fn(rows, c)
-    return out
-
-
 def resampling_intervals(
     x: np.ndarray,
     est: PointEstimates,
@@ -684,8 +664,10 @@ def resampling_intervals(
     delta = delta_rate(t, design.delta_scale)
     ell = design.subsample_length
     starts = subsample_starts(t, ell, cfg.n_subsample)
-    # The chunk bounds the count matrix and the prefix sums, not a resampled panel.
-    chunk = max(1, int(CHUNK_BYTES / (max(b, len(starts)) * t * 8)))
+    # Bound both the resampling scratch arrays and the covariance batches.
+    batch_draws = max(b, len(starts))
+    chunk = max(1, int(CHUNK_BYTES / (batch_draws * max(t, m * m) * 8)))
+    batches = [slice(lo, min(lo + chunk, reps)) for lo in range(0, reps, chunk)]
 
     prefix_cache: dict[int, tuple] = {}
 
@@ -712,46 +694,46 @@ def resampling_intervals(
                 starts = np.stack([r[0] for r in runs])
                 lengths = np.stack([r[1] for r in runs])
                 return cov_from_windows(prefix_for(rows), starts, lengths, m)
-        sigma_b = _resample_covariances(x, cov_of, b, chunk)
-        # Percentile interval, as in run_multi_source's bootstrap columns.
-        shares_b = _shares_from_cov(sigma_b)
-        out[f"{family}_low"] = np.quantile(shares_b, LOW_Q, axis=1)
-        out[f"{family}_high"] = np.quantile(shares_b, HIGH_Q, axis=1)
-        # Gradient bootstrap on the SAME draws (Fang--Santos Thm. 3.2).
-        sigma_b -= est.sigma[:, None]
-        sigma_b *= rt
-        stat, failed = _directional_shares(sigma_b, est, np.arange(reps), delta)
-        # Reuse the same covariance shocks when varying only the tolerance.
-        if family == "bootstrap":
-            for scale in extra_delta_scales:
-                extra, extra_failed = _directional_shares(
-                    sigma_b, est, np.arange(reps), delta_rate(t, scale))
-                out[f"gradient_c{scale}_low"] = est.share - np.quantile(extra, HIGH_Q, axis=1) / rt
-                out[f"gradient_c{scale}_high"] = est.share - np.quantile(extra, LOW_Q, axis=1) / rt
-                fallbacks += extra_failed
-                attempts += reps * b
-        del sigma_b
-        fallbacks += failed
-        attempts += reps * b
         grad = "gradient_bootstrap" if family == "bootstrap" else "block_gradient_bootstrap"
-        out[f"{grad}_low"] = est.share - np.quantile(stat, HIGH_Q, axis=1) / rt
-        out[f"{grad}_high"] = est.share - np.quantile(stat, LOW_Q, axis=1) / rt
         key = "gradient_mean" if family == "bootstrap" else "block_gradient_mean"
-        out[key] = stat.mean(axis=1)
+        scales = extra_delta_scales if family == "bootstrap" else ()
+        for scale in scales:
+            out[f"gradient_c{scale}_low"] = np.empty(reps)
+            out[f"gradient_c{scale}_high"] = np.empty(reps)
+        for rows in batches:
+            indices = np.arange(rows.start, rows.stop)
+            point = est.share[rows]
+            sigma_b = cov_of(rows, len(indices))
+            # The percentile and derivative intervals use the same draws.
+            shares_b = _shares_from_cov(sigma_b)
+            out[f"{family}_low"][rows] = np.quantile(shares_b, LOW_Q, axis=1, method="weibull")
+            out[f"{family}_high"][rows] = np.quantile(shares_b, HIGH_Q, axis=1, method="weibull")
+            sigma_b -= est.sigma[rows, None]
+            sigma_b *= rt
+            stat, failed = _directional_shares(sigma_b, est, indices, delta)
+            out[f"{grad}_low"][rows] = point - np.quantile(stat, HIGH_Q, axis=1, method="weibull") / rt
+            out[f"{grad}_high"][rows] = point - np.quantile(stat, LOW_Q, axis=1, method="weibull") / rt
+            out[key][rows] = stat.mean(axis=1)
+            fallbacks += failed
+            attempts += len(indices) * b
+            # Reuse the covariance shocks for the tolerance comparisons.
+            for scale in scales:
+                extra, extra_failed = _directional_shares(
+                    sigma_b, est, indices, delta_rate(t, scale))
+                out[f"gradient_c{scale}_low"][rows] = point - np.quantile(extra, HIGH_Q, axis=1, method="weibull") / rt
+                out[f"gradient_c{scale}_high"][rows] = point - np.quantile(extra, LOW_Q, axis=1, method="weibull") / rt
+                fallbacks += extra_failed
+                attempts += len(indices) * b
 
     if cfg.n_subsample > 0:
-        sigma_s = _resample_covariances(
-            x,
-            lambda rows, c: cov_from_windows(
-                prefix_for(rows), starts[:, None], np.full((len(starts), 1), ell), m
-            ),
-            len(starts),
-            chunk,
-        )
-        shares_s = _shares_from_cov(sigma_s)
-        lstat = np.sqrt(ell) * (shares_s - est.share[:, None])
-        out["subsampling_low"] = est.share - np.quantile(lstat, HIGH_Q, axis=1) / rt
-        out["subsampling_high"] = est.share - np.quantile(lstat, LOW_Q, axis=1) / rt
+        lengths = np.full((len(starts), 1), ell)
+        for rows in batches:
+            sigma_s = cov_from_windows(prefix_for(rows), starts[:, None], lengths, m)
+            shares_s = _shares_from_cov(sigma_s)
+            point = est.share[rows]
+            lstat = np.sqrt(ell) * (shares_s - point[:, None])
+            out["subsampling_low"][rows] = point - np.quantile(lstat, HIGH_Q, axis=1, method="weibull") / rt
+            out["subsampling_high"][rows] = point - np.quantile(lstat, LOW_Q, axis=1, method="weibull") / rt
     else:
         # Skipped for speed (cfg.n_subsample == 0): report the placeholder "--" rather
         # than compute it, exactly as the medium-profile empirical runs already do.
@@ -768,8 +750,8 @@ def resampling_intervals(
 @dataclass(frozen=True)
 class McConfig:
     reps: int = 1000
-    n_boot: int = 199
-    n_subsample: int = 300
+    n_boot: int = ANALYSIS_BOOTSTRAP_DRAWS
+    n_subsample: int = ANALYSIS_BOOTSTRAP_DRAWS
     seed: int = 0
 
 

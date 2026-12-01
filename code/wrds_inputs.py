@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ANALYSIS_YEAR = 2025
 ANALYSIS_LAST_DAY = "2025-12-31"
 ANALYSIS_LAST_QUARTER = "2025Q4"
+# The 100-quarter Compustat applications use 2000Q1--2024Q4 growth.
+COMPUSTAT_LAST_QUARTER = "2024Q4"
 
 _SPECIAL_SOURCES = {
     "stella_quarterly": "stella2015",

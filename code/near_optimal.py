@@ -178,7 +178,7 @@ def _retry_directions(directions, sigma, caps, owner, values, ok, sig_scale):
 
 
 def _open_solver(directions: np.ndarray, sigma: np.ndarray, cap: float):
-    """Solve the same SDP with Clarabel if the MOSEK backstop is unavailable."""
+    """Retry the same SDP without a licensed solver."""
     import cvxpy as cp
 
     y = cp.Variable(sigma.shape, symmetric=True)
@@ -190,15 +190,23 @@ def _open_solver(directions: np.ndarray, sigma: np.ndarray, cap: float):
     for k, matrix in enumerate(directions):
         scale = np.linalg.norm(matrix) or 1.0
         direction.value = matrix / scale
-        try:
-            problem.solve(solver="CLARABEL", warm_start=True)
-        except cp.error.SolverError:
-            continue
-        if (problem.status in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE)
-                and _conic_solution_valid(y.value, direction.value, sigma, cap,
-                                          problem.constraints[1].dual_value,
-                                          problem.constraints[2].dual_value)):
-            values[k] = problem.value * scale
+        # Tighten or switch the solver only when the usual solve cannot be certified.
+        for options in (
+            dict(solver="CLARABEL", warm_start=True),
+            dict(solver="CLARABEL", warm_start=False, tol_gap_abs=1e-10,
+                 tol_gap_rel=1e-10, tol_feas=1e-10, max_iter=500),
+            dict(solver="SCS", warm_start=False, eps=1e-8, max_iters=100000),
+        ):
+            try:
+                problem.solve(**options)
+            except cp.error.SolverError:
+                continue
+            if (problem.status in (cp.OPTIMAL, cp.OPTIMAL_INACCURATE)
+                    and _conic_solution_valid(y.value, direction.value, sigma, cap,
+                                              problem.constraints[1].dual_value,
+                                              problem.constraints[2].dual_value)):
+                values[k] = problem.value * scale
+                break
     return values, ~np.isfinite(values)
 
 

@@ -26,7 +26,7 @@ from mgp_core import (
     make_panel_rng,
     mgp_share,
 )
-from wrds_inputs import ANALYSIS_LAST_QUARTER, wrds_path
+from wrds_inputs import COMPUSTAT_LAST_QUARTER, wrds_path
 from project_paths import DERIVED_CACHE, ROOT, available, data_file
 from mosek_face import licensed_mosek
 
@@ -43,6 +43,7 @@ from applications.panels import (
     WEIGHT_TIMING,
     SourcePanel,
 )
+from applications.report_aggregate_comparisons import report_forbes_comparison
 import gradient_bootstrap as GB
 
 DAILY_HIGH_M_THRESHOLD = 30
@@ -196,7 +197,7 @@ def run_panel(
     }
     pd.DataFrame([summary]).to_pickle(RUN_OUTPUT_CACHE / f"{prefix}_summary.pkl")
     print(
-        f"[{panel.name}] moving-block gradient UCL={summary['moving_block_gradient_bootstrap_p95']:.4f}",
+        f"[{panel.name}] moving-block derivative bootstrap UCL={summary['moving_block_gradient_bootstrap_p95']:.4f}",
         flush=True,
     )
     return summary
@@ -230,7 +231,7 @@ def main() -> None:
     parser.add_argument("--annual-m", type=int, default=10)
     parser.add_argument("--quarterly-tfp-t", type=int, default=100)
     parser.add_argument("--quarterly-tfp-m", type=int, default=10)
-    parser.add_argument("--quarterly-tfp-last-date", default=ANALYSIS_LAST_QUARTER)
+    parser.add_argument("--quarterly-tfp-last-date", default=COMPUSTAT_LAST_QUARTER)
     parser.add_argument(
         "--bls-m",
         nargs="+",
@@ -336,6 +337,8 @@ def main() -> None:
             args.refresh_panel_cache,
         )
         for panel in forbes_panels:
+            if args.forbes_t is None:
+                report_forbes_comparison(panel)
             add_grouped_jobs(panel, args.forbes_m if args.forbes_m is not None else [30])
 
     summaries = []

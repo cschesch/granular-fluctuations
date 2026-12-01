@@ -55,7 +55,7 @@ For fixed `c > 0`, `delta_T -> 0` and `sqrt(T) delta_T -> infinity`. Under the
 root-T sampling and regularity assumptions in the paper, these rates allow
 sampling error in the estimated objective while shrinking the permitted
 suboptimality. This is a value-function version of the shrinking-neighbourhood
-derivative estimator in Fang and Santos (2019, Section 4.2). The gradient
+derivative estimator in Fang and Santos (2019, Section 4.2). The derivative
 bootstrap's limit-law argument uses their Theorem 3.2 and its assumptions;
 a finite-tolerance numerical solve is an estimate of the derivative.
 
@@ -84,7 +84,7 @@ For each resampling shock, the share response follows the quotient rule:
     D_b = estimated_Gamma_bar'(Sigma_hat; H_b) / a
           - g_hat (1' H_b 1) / a.
 
-Independent bootstrap and gradient-bootstrap comparisons share resampling
+Independent bootstrap and derivative bootstrap comparisons share resampling
 draws; their moving-block counterparts share block draws. These calculations
 use grouped observations. Mathematical boundedness of the near-optimal set
 does not ensure that a floating-point solver succeeds.
