@@ -60,6 +60,23 @@ def test_singular_subsamples_require_a_zero_certificate():
             mc._subsample_shares(uncertified[None, None], ell=2)
 
 
+def test_grouped_batch_retries_only_the_unsolved_covariance():
+    sigma = np.array([np.diag([1., 2.]), np.diag([2., 3.])])
+    batch = fast_mgp.mgp_batch(sigma)
+    retry = fast_mgp.mgp_batch(sigma[1])
+    first_value = batch.value[0]
+    batch.converged[1] = False
+    batch.value[1] = np.nan
+    batch.dual[1] = np.nan
+    with patch.object(mc, "mgp_batch", side_effect=[batch, retry]) as solve:
+        result = mc._solve_grouped_covariances(sigma, "test")
+    assert solve.call_count == 2
+    np.testing.assert_array_equal(solve.call_args.args[0], sigma[1])
+    assert result.acceptable().all()
+    np.testing.assert_array_equal(result.value, [first_value, retry.value[0]])
+    np.testing.assert_array_equal(result.dual[1], retry.dual[0])
+
+
 def test_matches_cvxpy():
     rng = np.random.default_rng(20260901)
     for m, r in ((7, 2), (10, 3), (10, 8), (16, 4)):

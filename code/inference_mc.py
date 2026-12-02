@@ -417,13 +417,23 @@ class PointEstimates:
     aggregate_var: np.ndarray  # (K,)  1'Sigma_hat 1
 
 
+def _solve_grouped_covariances(sigma: np.ndarray, context: str, **options):
+    sol = mgp_batch(sigma, **options)
+    for row in np.flatnonzero(~sol.acceptable()):
+        # A single-row solve uses the scalar kernel at the same tolerance.
+        retry = mgp_batch(sigma[row], **options)
+        for field in ("value", "nu", "dual", "mu", "converged", "feasible"):
+            getattr(sol, field)[row] = getattr(retry, field)[0]
+    require_solved(sol.value, sol.acceptable(), context)
+    return sol
+
+
 def point_estimates(x: np.ndarray, kbar: float) -> PointEstimates:
     """Vectorised replica of ``mgp_core.mgp_share`` plus the regularity diagnostic."""
     x = np.atleast_3d(np.asarray(x, dtype=float))
     k, t, m = x.shape
     sigma = batch_cov(x)
-    sol = mgp_batch(sigma)
-    require_solved(sol.value, sol.acceptable(), "Monte Carlo point estimates")
+    sol = _solve_grouped_covariances(sigma, "Monte Carlo point estimates")
     one = np.ones(m)
     denom = sigma.sum(axis=(-2, -1))          # 1'Sigma 1
     share = sol.value / denom
@@ -605,8 +615,8 @@ def _block_runs(t: int, b: int, block_length: int, rng: np.random.Generator):
 def _shares_from_cov(sigma: np.ndarray) -> np.ndarray:
     """Grouped shares for a stack of covariances of any leading shape."""
     flat = sigma.reshape(-1, sigma.shape[-1], sigma.shape[-1])
-    sol = mgp_batch(flat, mu_end=MC_MU_END, need_dual=False)
-    require_solved(sol.value, sol.acceptable(), "Monte Carlo resampled shares")
+    sol = _solve_grouped_covariances(flat, "Monte Carlo resampled shares",
+                                     mu_end=MC_MU_END, need_dual=False)
     return (sol.value / flat.sum(axis=(-2, -1))).reshape(sigma.shape[:-2])
 
 
