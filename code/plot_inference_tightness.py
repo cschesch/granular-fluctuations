@@ -106,6 +106,12 @@ def block(n, exponent, m, reps, gamma_target, idio_sd, seed, mu_end):
                         or not np.isfinite(diagonal_var.value).all() or not np.isfinite(y.value).all()):
                     raise RuntimeError("Tightness SDP returned nonfinite primal or dual values")
                 lower, upper = feasible_objectives(covariance, diagonal_var.value, y.value, np.ones(m), eps=2e-15)
+                if abs(upper - lower) >= 1e-5 * abs(upper):
+                    # The planted diagonal leaves a positive semidefinite factor Gram matrix.
+                    planted_lower, _ = feasible_objectives(
+                        covariance, diagonal[j] / scale, y.value, np.ones(m), eps=2e-15,
+                    )
+                    lower = max(lower, planted_lower)
                 gap[j]=abs(upper-lower)/max(abs(upper),1e-30)
                 if not np.isfinite(gap[j]) or gap[j]>=1e-5:
                     raise RuntimeError(f"Tightness SDP gap at zeta={exponent}, M={m}, r={r}, draw={j}: {gap[j]}")
@@ -222,14 +228,22 @@ def main():
                 assert not previous, 'Incomplete group-count checkpoint'
                 pending.append((exponent,m))
         # Different group counts are independent. Only the parent writes caches.
+        failures = []
         with ProcessPoolExecutor(max_workers=a.jobs) as pool:
             futures={pool.submit(block,a.n,z,m,a.reps,a.gamma_target,a.idio_sd,a.seed,a.mu_end):(z,m)
                      for z,m in sorted(pending,key=lambda x:-x[1])}
             for future in as_completed(futures):
                 exponent,m=futures[future]
-                rows.extend(future.result())
+                try:
+                    rows.extend(future.result())
+                except RuntimeError as error:
+                    failures.append(f"zeta={exponent:g}, M={m}: {error}")
+                    print(f"[tightness] {failures[-1]}", flush=True)
+                    continue
                 pd.DataFrame(rows).to_csv(path,index=False)
                 print(f'zeta={exponent:g}, M={m}; {time.monotonic()-start:.1f}s',flush=True)
+        if failures:
+            raise RuntimeError("Tightness grid has unfinished cells. " + " | ".join(failures))
         table=pd.DataFrame(rows)
     render(table, a.stem)
     print("Zipf factor budgets from the power-law threshold "
