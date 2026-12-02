@@ -25,6 +25,60 @@ from mosek_face import licensed_mosek
 CACHE_VERSION = 'solver-v2'
 
 
+def conic_certificate(covariance, planted_diagonal, weights, options):
+    import cvxpy as cp
+
+    m = len(weights)
+    diagonal = cp.Variable(m, nonneg=True)
+    dual_matrix = cp.Variable((m, m), symmetric=True)
+    primal = cp.Problem(cp.Maximize(weights @ diagonal),
+                        [covariance - cp.diag(diagonal) >> 0])
+    dual = cp.Problem(cp.Minimize(cp.sum(cp.multiply(covariance, dual_matrix))),
+                      [dual_matrix >> 0, cp.diag(dual_matrix) >= weights])
+    try:
+        primal.solve(**options)
+        dual.solve(**options)
+    except cp.SolverError:
+        return np.nan, np.inf
+    solved = {cp.OPTIMAL, cp.OPTIMAL_INACCURATE}
+    if (primal.status not in solved or dual.status not in solved
+            or diagonal.value is None or dual_matrix.value is None
+            or not np.isfinite(diagonal.value).all() or not np.isfinite(dual_matrix.value).all()):
+        return np.nan, np.inf
+
+    lower, upper = feasible_objectives(
+        covariance, diagonal.value, dual_matrix.value, weights, eps=2e-15,
+    )
+    if abs(upper - lower) >= 1e-5 * abs(upper):
+        # The planted diagonal leaves a positive semidefinite factor Gram matrix.
+        planted_lower, _ = feasible_objectives(
+            covariance, planted_diagonal, dual_matrix.value, weights, eps=2e-15,
+        )
+        lower = max(lower, planted_lower)
+    return upper, abs(upper - lower) / max(abs(upper), 1e-30)
+
+
+def tightness_certificate(covariance, planted_diagonal, options):
+    scale = np.linalg.norm(covariance)
+    upper, gap = conic_certificate(
+        covariance / scale, planted_diagonal / scale, np.ones(len(planted_diagonal)), options,
+    )
+    if np.isfinite(gap) and gap < 1e-5:
+        return upper * scale, gap
+
+    # Rescale by the known positive idiosyncratic variances. Rescaling the
+    # objective weights preserves the original optimum in units of their sum.
+    inverse_std = 1 / np.sqrt(planted_diagonal)
+    balanced = covariance * inverse_std[:, None] * inverse_std[None, :]
+    scale = np.linalg.norm(balanced)
+    planted_total = planted_diagonal.sum()
+    upper, gap = conic_certificate(
+        balanced / scale, np.full(len(planted_diagonal), 1 / scale),
+        planted_diagonal * (scale / planted_total), options,
+    )
+    return upper * planted_total, gap
+
+
 def block(n, exponent, m, reps, gamma_target, idio_sd, seed, mu_end):
     """Solve population bounds for one size exponent and group count.
 
@@ -78,7 +132,6 @@ def block(n, exponent, m, reps, gamma_target, idio_sd, seed, mu_end):
         if not ok.all():
             # A few almost-cancelling factor draws need a conic solver rather
             # than the batched barrier. Check its primal/dual value agreement.
-            import cvxpy as cp
             use_mosek = licensed_mosek()
             if use_mosek:
                 options = dict(solver='MOSEK', mosek_params={
@@ -90,32 +143,9 @@ def block(n, exponent, m, reps, gamma_target, idio_sd, seed, mu_end):
                                tol_feas=1e-12, max_iter=1000)
             for j in np.flatnonzero(~ok):
                 covariance=sigma[j]*root[:,None]*root[None,:]
-                scale=float(np.linalg.norm(covariance))
-                covariance/=scale
-                diagonal_var=cp.Variable(m,nonneg=True)
-                y=cp.Variable((m,m),symmetric=True)
-                primal=cp.Problem(cp.Maximize(cp.sum(diagonal_var)),
-                                 [covariance-cp.diag(diagonal_var)>>0])
-                dual=cp.Problem(cp.Minimize(cp.sum(cp.multiply(covariance,y))),
-                               [y>>0,cp.diag(y)>=1])
-                primal.solve(**options);dual.solve(**options)
-                solved = {cp.OPTIMAL} if use_mosek else {cp.OPTIMAL, cp.OPTIMAL_INACCURATE}
-                if primal.status not in solved or dual.status not in solved:
-                    raise RuntimeError(f"Tightness SDP statuses: {primal.status}, {dual.status}")
-                if (diagonal_var.value is None or y.value is None
-                        or not np.isfinite(diagonal_var.value).all() or not np.isfinite(y.value).all()):
-                    raise RuntimeError("Tightness SDP returned nonfinite primal or dual values")
-                lower, upper = feasible_objectives(covariance, diagonal_var.value, y.value, np.ones(m), eps=2e-15)
-                if abs(upper - lower) >= 1e-5 * abs(upper):
-                    # The planted diagonal leaves a positive semidefinite factor Gram matrix.
-                    planted_lower, _ = feasible_objectives(
-                        covariance, diagonal[j] / scale, y.value, np.ones(m), eps=2e-15,
-                    )
-                    lower = max(lower, planted_lower)
-                gap[j]=abs(upper-lower)/max(abs(upper),1e-30)
+                values[j], gap[j] = tightness_certificate(covariance, diagonal[j], options)
                 if not np.isfinite(gap[j]) or gap[j]>=1e-5:
                     raise RuntimeError(f"Tightness SDP gap at zeta={exponent}, M={m}, r={r}, draw={j}: {gap[j]}")
-                values[j]=upper*scale
         excess=np.maximum(values/planted-1,0)
         # The calibrated total variance is planted/gamma_target by construction.
         aggregate_loading=(z[:,:,:r]*root[None,:,None]).sum(axis=1)
