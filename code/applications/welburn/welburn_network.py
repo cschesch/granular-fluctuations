@@ -48,10 +48,8 @@ def _firm_means() -> pd.DataFrame:
 
     Compustat North America reports Canadian observations in CAD.  Mixing those
     levels with USD revenue would distort both the gravity regression and the
-    flow constraints.  The quarterly outcome panel is U.S./USD throughout, so
-    the calibration universe is restricted the same way.  This gives 6,296
-    eligible firms before imposing the balanced quarterly panel, close to the
-    5,821-firm financial-data universe in Welburn et al. (2020).
+    flow constraints. The calibration uses the same U.S./USD restriction as
+    the quarterly outcome panel.
     """
     f = pd.read_csv(FUNDA, usecols=["gvkey", "fyear", "sale", "cogs", "sic", "conm", "fic", "curcd"])
     f["gvkey"] = f["gvkey"].astype(str).str.zfill(6)

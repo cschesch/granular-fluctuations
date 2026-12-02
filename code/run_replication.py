@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile
@@ -39,6 +40,7 @@ class Analysis:
     prepared: tuple[Path, ...] = ()
     optional_inputs: tuple[Path, ...] = ()
     records: tuple[str, ...] = ()
+    blank_exhibits: tuple[str, ...] = ()  # Refreshed by the missing-input commands.
 
 
 def run(command: tuple[str, ...], log: Path) -> dict:
@@ -80,6 +82,17 @@ def unavailable_exhibit(name: str) -> None:
         fig.text(.5, .5, message, ha="center", va="center", wrap=True)
         fig.savefig(path)
         plt.close(fig)
+
+
+def exhibit_stamp(name: str) -> tuple[int, int, int] | None:
+    """Record a nonempty output so a previous run cannot satisfy this run."""
+    try:
+        info = (OUT / name).stat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISREG(info.st_mode) and info.st_size:
+        return info.st_ino, info.st_size, info.st_mtime_ns
+    return None
 
 
 def analysis_sections():
@@ -153,9 +166,10 @@ def analysis_sections():
         ), (DATA / "foerster2011/source.zip", *(FOERSTER / f"{stem}.csv" for stem in (
             "eps_q_98_0_1972_2007benchmark_wide", "eps_q_98_0_1972_2007benchmark_columns",
             "l4wq_q_98_0_1972_2007", "pii_a_98_benchmark", "xi_98_benchmark", "cap_rho_98_benchmark",
-        ))), ("lpt_foerster_net_M10.pdf",),
+        ))), ("lpt_foerster_net_M10.pdf", "table_foerster_matched_tabular.tex"),
             ("foerster*_summary*.pkl", "foerster_matched_comparison.pkl"),
-            missing=(("applications.foerster.run_foerster_matched_comparison", "--blank"),)),
+            missing=(("applications.foerster.run_foerster_matched_comparison", "--blank"),),
+            blank_exhibits=("table_foerster_matched_tabular.tex",)),
         Analysis("Acemoglu", (("applications.acemoglu.run_acemoglu2012_bea1992",),), tuple(DATA / "acemoglu2012" / path for path in (
             "CC_allyears_new.mat", "NBER_Manuf_TFP_source_data.mat", "bea1992/ndn0184.zip",
         )), summaries=("acemoglu2012*_summary.pkl",), records=("acemoglu_network_robustness.txt",)),
@@ -174,8 +188,10 @@ def analysis_sections():
             ANNUAL, QUARTERLY, CUSTOMERS, GDPDEF, ALIASES, STELLA_DATA / "manual_customer_aliases.csv",
             *(wrds_path(stem)
               for stem in ("wrds_supply_chain_ids", "wrds_company_subsidiaries", "wrds_subsidiary_global_aliases")),
-        ), summaries=("welburn_firm_network_M10_summary.pkl", "welburn_input_moments.pkl"),
-            missing=(("applications.welburn.build_welburn_moments", "--blank"),)),
+        ), exhibits=("welburn_input_moments.tex",),
+            summaries=("welburn_firm_network_M10_summary.pkl", "welburn_input_moments.pkl"),
+            missing=(("applications.welburn.build_welburn_moments", "--blank"),),
+            blank_exhibits=("welburn_input_moments.tex",)),
         Analysis("Herskovic preprocessing", (("applications.herskovic.prepare", "--available-only"),), (
             HERSKOVIC / "replication_package/data/Compustat Qtrly Sales and GIC July2017.txt",
         )),
@@ -233,8 +249,9 @@ def analysis_sections():
             STELLA_CALIBRATION / "diagnostics.json", STELLA_DENSE / "matrix_io.csv",
             STELLA_UNBALANCED / "nominal_saleq_sax12_adjusted.csv", STELLA_UNBALANCED / "top500_index.csv",
             GDPDEF, DERIVED_CACHE / "stella/deposited_real_gdp_growth.csv",
-        ), summaries=("stella_input_moment_comparison.pkl",),
-            missing=(("applications.stella.audit_stella_input_moments", "--blank"),)),
+        ), exhibits=("table_stella_input_moments.tex",), summaries=("stella_input_moment_comparison.pkl",),
+            missing=(("applications.stella.audit_stella_input_moments", "--blank"),),
+            blank_exhibits=("table_stella_input_moments.tex",)),
         Analysis("Applications exhibits", (
             ("compute_applications_coefficients",),
             ("plot_expanded_applications",),
@@ -244,7 +261,9 @@ def analysis_sections():
             ("run_factor_count_tests",),
             ("plot_factor_count_overview",),
             ("plot_m_sweep", "--available-only"),
-        ), records=("factor_count_text_results.txt",)),
+        ), exhibits=("figure1.pdf", "table_applications_vertical.tex", "figure1_hmgp.pdf",
+                     "table_applications_homoskedastic.tex", "factor_count_overview.pdf", "msweep_combined.pdf"),
+            records=("factor_count_text_results.txt",)),
         Analysis("Aggregate-growth comparisons", (("applications.report_aggregate_comparisons",),),
                  AGGREGATE_INPUTS, records=("aggregate_growth_comparisons.txt",)),
     )
@@ -272,7 +291,10 @@ def analysis_sections():
             ("plot_inference_mc", "--simulation-only"),
             ("plot_inference_tightness",),
             ("run_grouped_giv_mc",),
-        ), records=("inference_mc_text_results.txt", "grouped_giv_text_results.txt")),
+        ), exhibits=("mc_new_coverage.pdf", "mc_new_limit_law.pdf", "mc_new_bias.pdf", "mc_new_designs.pdf",
+                     "table_mc_new_tabular.tex", "mc_new_delta.pdf", "mc_new_tightness.pdf",
+                     "table_grouped_giv_mc_combined_tabular.tex"),
+            records=("inference_mc_text_results.txt", "grouped_giv_text_results.txt")),
     )
     EMPIRICAL = (
         Analysis("Grouping comparison", (("run_grouping_schemes", "--solver", "CLARABEL"),),
@@ -283,10 +305,11 @@ def analysis_sections():
             ("applications.compustat.run_compustat_industry_dependence",),
             ("applications.compustat.run_compustat_industry_ci",),
             ("applications.compustat.run_sales_covariance_budget_table",),
-        ), (QUARTERLY,), ("mc_new_compustat_intervals.pdf",
-            "compustat_industry_dependence_ci.pdf"),
+        ), (QUARTERLY,), ("mc_new_compustat_intervals.pdf", "compustat_industry_dependence_ci.pdf",
+                          "table_sales_covariance_budget_tabular.tex"),
             missing=(("applications.compustat.run_sales_covariance_budget_table", "--blank"),),
-            records=("compustat_inference_text_results.txt",)),
+            records=("compustat_inference_text_results.txt",),
+            blank_exhibits=("table_sales_covariance_budget_tabular.tex",)),
         Analysis("Compustat sales robustness", (("applications.compustat.report_sales_robustness",),),
                  (QUARTERLY,), records=("compustat_sales_robustness.txt",)),
     )
@@ -390,7 +413,8 @@ def execute(analyses):
         selected_inputs=[],
         analyses=[dict(section=section, name=a.name, status="not_run", reasons=[],
                        inputs=[str(p) for p in (*a.inputs, *a.optional_inputs)],
-                       text_results=list(a.records), commands=[]) for section, a in analyses],
+                       exhibits=list(a.exhibits), text_results=list(a.records), commands=[])
+                  for section, a in analyses],
     )
     started = time.monotonic()
     exit_code = 0
@@ -401,6 +425,7 @@ def execute(analyses):
             record["status"] = "running"
             write_report(report, report_path, history)
             print(f"[{section}] {analysis.name}", flush=True)
+            prior_exhibits = {name: exhibit_stamp(name) for name in analysis.exhibits}
             # A skipped or interrupted rerun should never advertise old numbers as current.
             for name in analysis.records:
                 (OUT / name).write_text(UNAVAILABLE_RECORD)
@@ -415,7 +440,8 @@ def execute(analyses):
                 for path in analysis.prepared:
                     path.unlink(missing_ok=True)
                 for name in analysis.exhibits:
-                    unavailable_exhibit(name)
+                    if name not in analysis.blank_exhibits:
+                        unavailable_exhibit(name)
                 commands = analysis.missing
             else:
                 inputs = (path for path in (*analysis.inputs, *analysis.optional_inputs)
@@ -433,6 +459,11 @@ def execute(analyses):
                     break
                 if result["skipped"] and record["status"] != "skipped":
                     record["status"] = "partial"
+            if not exit_code:
+                stale = [name for name, old in prior_exhibits.items()
+                         if (current := exhibit_stamp(name)) is None or current == old]
+                if stale:
+                    raise RuntimeError(f"Missing, empty or unrefreshed exhibits: {', '.join(stale)}")
             if record["status"] == "running":
                 missing_records = [
                     name for name in analysis.records

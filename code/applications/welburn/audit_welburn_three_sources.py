@@ -1,8 +1,6 @@
-"""Inspect three WRDS linkage sources without changing the Welburn application.
+"""Audit WRDS customer matching for the Welburn network.
 
-Licensed identities and edge overlays stay in .cache/firm_networks. Reports in
-output contain only aggregate counts. The acquisition helper accepts an open
-connection and never logs in. This script is entirely offline.
+Licensed matches stay in the cache. Reports contain aggregate counts.
 """
 from __future__ import annotations
 
@@ -16,7 +14,6 @@ from applications.welburn.welburn_network import _firm_means
 from wrds_inputs import wrds_path
 
 from project_paths import ROOT
-RAW = ROOT / 'data/welburn2020/wrds_inputs'
 PRIVATE = ROOT / 'code/.cache/firm_networks/welburn_three_sources'
 WINDOWS = {'annual': ('2015-01-01', '2019-12-31'),
            'paper': ('2015-01-01', '2019-03-31')}
@@ -105,8 +102,7 @@ def main(*, quiet=False):
     base['gvkey'] = ids(base.gvkey)
     base['customer_gvkey'] = ids(base.customer_gvkey)
     universe = _firm_means().index
-    report = dict(scope='Three-source matching audit; canonical network and estimator unchanged',
-                  windows=WINDOWS, financial_firms=len(universe), inputs={})
+    report = dict(windows=WINDOWS, financial_firms=len(universe), inputs={})
     source_path = wrds_path('wrds_supply_chain_ids')
     if source_path.is_file():
         report['inputs']['supply_chain_ids'] = str(source_path.relative_to(ROOT))
@@ -118,14 +114,8 @@ def main(*, quiet=False):
         from applications.welburn.welburn_subsidiary_matching import analyze_subsidiaries
         report['inputs']['subsidiaries'] = str(subsidiary_path.relative_to(ROOT))
         report['inputs']['subsidiary_global_collision_check'] = str(collision_path.relative_to(ROOT))
-        report['source2'], final_matched = analyze_subsidiaries(
+        report['source2'], _ = analyze_subsidiaries(
             matched, subsidiary_path, universe, PRIVATE, collision_path=collision_path)
-    access_path = RAW / 'access_2026-11-03.json'
-    if access_path.exists():
-        report['access'] = json.loads(access_path.read_text())
-        report['source3'] = dict(name='FactSet Revere Supply Chain / Relationships',
-            status='permission_denied', rows_downloaded=0,
-            reason='Actual SELECT denied at schema level; catalog table SELECT flags alone do not establish access.')
     financial_path = wrds_path('compustat_annual')
     report['inputs']['existing_annual_financials'] = str(financial_path.relative_to(ROOT))
     report['input_sha256'] = {name: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
@@ -134,8 +124,8 @@ def main(*, quiet=False):
     target = ROOT / 'output/welburn_three_source_matching_audit.json'
     target.write_text(json.dumps(report, indent=2) + '\n')
     pd.to_pickle(report, ROOT / 'code/.cache/run_outputs/welburn_three_source_matching_audit.pkl')
-    lines = ['# Welburn: three-source matching audit', '',
-        'All counts use the same 6,296-firm financial universe. Existing customer IDs are preserved; the matching overlay is saved separately from the application.', '',
+    lines = ['# Welburn customer matching audit', '',
+        f"Financial universe of {report['financial_firms']:,} firms.", '',
         '| Cumulative matching stage | 2015–2019 links | 2015Q1–2019Q1 links |',
         '|---|---:|---:|']
     s = report['source1']['windows']
@@ -144,10 +134,8 @@ def main(*, quiet=False):
     if 'source2' in report:
         s2 = report['source2']['windows']
         lines += [f"| Add dated Exhibit 21 subsidiary matches | {s2['annual_2015_2019']['after']['directed_edges']:,} | {s2['paper_2015Q1_2019Q1']['after']['directed_edges']:,} |"]
-    lines += ['', 'FactSet Revere: account lacks schema access; no relationship rows were downloaded.', '',
-        'The original paper reports 20,477 observed links across a different 5,821-firm universe. These counts do not establish recovery of the same links.', '',
-        'Existing conflicting assignments are retained and separately flagged. Subsidiary names require exact normalized matches, a unique contemporaneous parent across the global Exhibit 21 extract, and a filing no older than 550 days. Filing dates establish information availability rather than exact acquisition/disposal dates.', '',
-        'No network completion, flow allocation, shock recovery, or MGP re-estimation is performed in this audit.']
+    lines += ['', 'Welburn et al. report 20,477 observed links among 5,821 firms.', '',
+        'The audit retains and flags conflicting assignments. Subsidiary names require an exact normalized match, a unique contemporaneous parent in the global Exhibit 21 extract, and a filing no older than 550 days. Filing dates determine when the information was available.']
     (ROOT / 'output/welburn_three_source_matching_report.md').write_text('\n'.join(lines) + '\n')
     if not quiet:
         print(json.dumps(report, indent=2))

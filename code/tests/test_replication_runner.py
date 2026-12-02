@@ -36,12 +36,17 @@ class ReplicationStatusTests(unittest.TestCase):
         return status, json.loads(self.report.read_text())
 
     def test_missing_input_is_partial_and_visible(self):
-        analysis = runner.Analysis("missing", (), (self.root / "missing.csv",), ("missing.tex",))
+        (self.code / "blank.py").write_text(
+            'from pathlib import Path\nPath("../output/blank.tex").write_text("published values only")\n'
+        )
+        analysis = runner.Analysis("missing", (), (self.root / "missing.csv",), ("missing.tex", "blank.tex"),
+                                   missing=(("blank", "--blank"),), blank_exhibits=("blank.tex",))
         code, report = self.execute([analysis])
         self.assertEqual(code, 0)
         self.assertEqual(report["status"], "partial")
         self.assertEqual(report["analyses"][0]["status"], "skipped")
         self.assertIn("Unavailable", (self.output / "missing.tex").read_text())
+        self.assertEqual((self.output / "blank.tex").read_text(), "published values only")
 
     def test_missing_input_does_not_stop_later_analysis(self):
         missing = runner.Analysis("missing", (), (self.root / "missing.csv",))
@@ -63,11 +68,29 @@ class ReplicationStatusTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
 
     def test_success_is_complete(self):
-        (self.code / "success.py").write_text('print("done")\n')
-        code, report = self.execute([runner.Analysis("success", (("success",),))])
+        self.output.mkdir()
+        (self.output / "table.tex").write_text("same contents")
+        (self.code / "success.py").write_text(
+            'from pathlib import Path\nPath("../output/table.tex").write_text("same contents")\n'
+        )
+        code, report = self.execute([runner.Analysis("success", (("success",),), exhibits=("table.tex",))])
         self.assertEqual(code, 0)
         self.assertEqual(report["status"], "complete")
         self.assertEqual(report["analyses"][0]["commands"][0]["returncode"], 0)
+
+    def test_missing_empty_and_stale_exhibits_fail_the_run(self):
+        self.output.mkdir()
+        (self.output / "stale.tex").write_text("previous results")
+        (self.code / "incomplete.py").write_text(
+            'from pathlib import Path\nPath("../output/empty.pdf").touch()\n'
+        )
+        analysis = runner.Analysis("incomplete", (("incomplete",),),
+                                   exhibits=("missing.pdf", "empty.pdf", "stale.tex"))
+        with self.assertRaisesRegex(RuntimeError, r"missing\.pdf, empty\.pdf, stale\.tex"):
+            self.execute([analysis])
+        report = json.loads(self.report.read_text())
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["analyses"][0]["status"], "failed")
 
     def test_report_is_current_during_commands_and_history_survives_next_run(self):
         self.output.mkdir()

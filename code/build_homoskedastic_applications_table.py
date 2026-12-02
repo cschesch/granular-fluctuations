@@ -136,8 +136,8 @@ def main():
             cells = [vertical.fmt_text(row.outcome).replace("CO2", r"CO$_2$"),
                      vertical.fmt_text(row.unit), vertical.fmt_text(row.source),
                      vertical.fmt_text(row.frequency), vertical.split_sample(row["sample"]),
-                     vertical.fmt_pct(row.estimate), vertical.fmt_ucl(row.ci_high),
-                     vertical.fmt_pct(row.homoskedastic_estimate), vertical.fmt_ucl(row.homoskedastic_ucl95)]
+                     vertical.fmt_ceiling(row.estimate), vertical.fmt_ucl(row.ci_high),
+                     vertical.fmt_ceiling(row.homoskedastic_estimate), vertical.fmt_ucl(row.homoskedastic_ucl95)]
             lines.append(" & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}}"]
     (OUT / f"{STEM}.tex").write_text("\n".join(lines)+"\n")
