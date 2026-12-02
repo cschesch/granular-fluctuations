@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pair the main applications table with the cached homoskedastic estimates.
+"""Plot and tabulate homoskedastic and heteroskedastic application bounds.
 
 Preserves the main table's metadata and heteroskedastic estimates. The figure
 contains 43 applications; the two additional annual Compustat rows use the
@@ -11,6 +11,7 @@ import pandas as pd
 
 import build_applications_vertical as vertical
 import run_homoskedastic_mgp as hom
+from applications.figure_layout import format_application_rows, format_share_axis, hierarchy_positions
 from mgp_core import atomic_write_pickle
 from applications.registry import PANEL_ENTITIES
 
@@ -37,6 +38,51 @@ FIGURE_ITEMS.update({
 def figure_item(application):
     """Join by application identity; figure and table orders are independent."""
     return FIGURE_ITEMS.get(application, application.replace("--", "–"))
+
+
+def plot(figure, estimates):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    positions, headings, ymax = hierarchy_positions()
+    fig, ax = plt.subplots(figsize=(10, 12.5))
+    for item, row in figure.iterrows():
+        if not np.isfinite(row.estimate):
+            continue
+        position = positions[item]
+        lower, upper = 100 * row.low, 100 * row.high
+        if np.isfinite(lower) and np.isfinite(upper):
+            ax.hlines(position - .13, 0, max(0, lower), color="#B9D9EE", lw=2, zorder=2)
+            ax.hlines(position - .13, lower, upper, color="#1f77b4", lw=2, zorder=3)
+        ax.plot(100 * row.estimate, position - .13, "o", color="#1f77b4", ms=5, zorder=4)
+        if item in estimates.index and np.isfinite(estimates.at[item, "hmgp"]):
+            estimate = estimates.loc[item]
+            if np.isfinite(estimate.h_lo) and np.isfinite(estimate.h_hi):
+                lower, upper = 100 * max(0, estimate.h_lo), 100 * min(1, estimate.h_hi)
+                ax.hlines(position + .13, 0, lower, color="#C7E9C0", lw=2, zorder=2)
+                ax.hlines(position + .13, lower, upper, color="#2ca02c", lw=2, zorder=3)
+            ax.plot(100 * min(1, estimate.hmgp), position + .13, "s",
+                    color="#2ca02c", ms=5, zorder=4)
+        if np.isfinite(row.homoskedastic):
+            ax.plot(min(100, 100 * row.homoskedastic), position, "D",
+                    color="#d62728", ms=5.4, clip_on=False, zorder=5)
+
+    format_application_rows(ax, positions, headings, ymax)
+    format_share_axis(ax)
+    ax.legend(handles=[
+        Line2D([0], [0], marker="D", color="#d62728", lw=0, markersize=5.4,
+               label="Naive estimate"),
+        Line2D([0], [0], marker="o", color="#1f77b4", lw=2, markersize=5,
+               label="Heteroskedastic ceiling"),
+        Line2D([0], [0], marker="s", color="#2ca02c", lw=2, markersize=5,
+               label="Homoskedastic ceiling"),
+    ], loc="upper right", frameon=True, framealpha=.95, edgecolor="0.75",
+       facecolor="white", borderpad=.55, fontsize=11.5)
+    fig.subplots_adjust(left=.215, right=.98, top=.988, bottom=.055)
+    fig.savefig(OUT / "figure1_hmgp.pdf", dpi=190, facecolor="white", bbox_inches="tight", pad_inches=.03)
+    plt.close(fig)
 
 
 def main():
@@ -95,6 +141,7 @@ def main():
             lines.append(" & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}}"]
     (OUT / f"{STEM}.tex").write_text("\n".join(lines)+"\n")
+    plot(figure, estimates)
     print(table[["application", "estimate", "ci_high", "homoskedastic_estimate", "homoskedastic_ucl95"]].to_string(index=False))
 
 
