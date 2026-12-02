@@ -132,6 +132,8 @@ def block(n, exponent, m, reps, gamma_target, idio_sd, seed, mu_end):
         if not ok.all():
             # A few almost-cancelling factor draws need a conic solver rather
             # than the batched barrier. Check its primal/dual value agreement.
+            clarabel_options = dict(solver='CLARABEL', tol_gap_abs=1e-12, tol_gap_rel=1e-11,
+                                    tol_feas=1e-12, max_iter=1000)
             use_mosek = licensed_mosek()
             if use_mosek:
                 options = dict(solver='MOSEK', mosek_params={
@@ -139,11 +141,12 @@ def block(n, exponent, m, reps, gamma_target, idio_sd, seed, mu_end):
                     'MSK_DPAR_INTPNT_CO_TOL_PFEAS':1e-10,
                     'MSK_DPAR_INTPNT_CO_TOL_DFEAS':1e-10})
             else:
-                options = dict(solver='CLARABEL', tol_gap_abs=1e-12, tol_gap_rel=1e-11,
-                               tol_feas=1e-12, max_iter=1000)
+                options = clarabel_options
             for j in np.flatnonzero(~ok):
                 covariance=sigma[j]*root[:,None]*root[None,:]
                 values[j], gap[j] = tightness_certificate(covariance, diagonal[j], options)
+                if use_mosek and not gap[j] < 1e-5:
+                    values[j], gap[j] = tightness_certificate(covariance, diagonal[j], clarabel_options)
                 if not np.isfinite(gap[j]) or gap[j]>=1e-5:
                     raise RuntimeError(f"Tightness SDP gap at zeta={exponent}, M={m}, r={r}, draw={j}: {gap[j]}")
         excess=np.maximum(values/planted-1,0)

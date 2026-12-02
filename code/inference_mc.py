@@ -610,6 +610,27 @@ def _shares_from_cov(sigma: np.ndarray) -> np.ndarray:
     return (sol.value / flat.sum(axis=(-2, -1))).reshape(sigma.shape[:-2])
 
 
+def _subsample_shares(sigma: np.ndarray, ell: int) -> np.ndarray:
+    """Certify a zero optimum when the subsample nullspace covers every coordinate."""
+    nullity = sigma.shape[-1] - ell + 1
+    if nullity <= 0:
+        return _shares_from_cov(sigma)
+
+    eigenvalues, vectors = np.linalg.eigh(sigma)
+    # Centering ell observations leaves at least M-ell+1 null directions.
+    # Scaling their projector gives a zero-cost dual certificate with diagonal
+    # at least one, matching the feasible primal diagonal of zero.
+    min_diagonal = (vectors[..., :nullity] ** 2).sum(axis=-1).min(axis=-1)
+    aggregate = sigma.sum(axis=(-2, -1))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        upper_roundoff = np.abs(eigenvalues[..., :nullity]).sum(axis=-1) / (min_diagonal * aggregate)
+    certified = ((min_diagonal > 1e-12) & (aggregate > 0)
+                 & np.isfinite(upper_roundoff) & (upper_roundoff <= 1e-10))
+    shares = np.zeros_like(aggregate)
+    require_solved(shares.ravel(), certified.ravel(), "Monte Carlo zero subsample certificates")
+    return shares
+
+
 def _directional_shares(
     directions: np.ndarray, est: PointEstimates, rows: np.ndarray, delta: float
 ) -> tuple[np.ndarray, int]:
@@ -729,7 +750,7 @@ def resampling_intervals(
         lengths = np.full((len(starts), 1), ell)
         for rows in batches:
             sigma_s = cov_from_windows(prefix_for(rows), starts[:, None], lengths, m)
-            shares_s = _shares_from_cov(sigma_s)
+            shares_s = _subsample_shares(sigma_s, ell)
             point = est.share[rows]
             lstat = np.sqrt(ell) * (shares_s - point[:, None])
             out["subsampling_low"][rows] = point - np.quantile(lstat, HIGH_Q, axis=1, method="weibull") / rt

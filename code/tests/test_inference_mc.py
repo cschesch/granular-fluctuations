@@ -51,6 +51,15 @@ def _random_covariances(rng, m, r, k, t=200):
     return np.stack([sample_cov(rng.standard_normal((t, m)) @ half.T) for _ in range(k)])
 
 
+def test_singular_subsamples_require_a_zero_certificate():
+    v = np.array([1.0, 2.0, -1.0])
+    sigma = np.outer(v, v)[None, None]
+    np.testing.assert_array_equal(mc._subsample_shares(sigma, ell=2), [[0.0]])
+    for uncertified in (np.diag([1.0, 0.0, 0.0]), np.eye(3)):
+        with np.testing.assert_raises_regex(RuntimeError, "zero subsample certificates"):
+            mc._subsample_shares(uncertified[None, None], ell=2)
+
+
 def test_matches_cvxpy():
     rng = np.random.default_rng(20260901)
     for m, r in ((7, 2), (10, 3), (10, 8), (16, 4)):
